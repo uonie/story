@@ -1,0 +1,88 @@
+/* Received customers: amber ink sets them apart from own customers' blue-grey; the selected bar is dotted. */
+.rail .customer-icon[data-received]>.customer-icon-dot{color:#f59e0b}
+.rail .customer-icon[data-received]>.customer-icon-shortcut{color:#fbbf24}
+.rail .customer-icon[data-received]:is(:hover,[aria-current="page"])>.customer-icon-dot{color:#fbbf24}
+.rail .customer-icon[data-received]:is(:hover,[aria-current="page"])>.customer-icon-shortcut{color:#fcd34d}
+.rail .customer-icon[data-received][aria-current="page"]::before{border-radius:0;background:radial-gradient(circle,#60a5fa 1.3px,transparent 1.6px) 0 0/3px 4px round}
+
+/* Only the owner name ellipsizes. Wide headers keep the pill beside the title; narrower ones, or any header where customer-sharing.js
+   measures that title, pill and buttons cannot share a row with room to spare (.share-pill-row), give it a full row below the title and buttons. */
+#share-readonly:not([hidden]){display:inline-flex;flex:0 1 auto;min-width:0;max-width:min(320px,100%);overflow:hidden}
+@media(min-width:901px){
+  body.share-readonly.customer-mode header:not(.share-pill-row) .page-identity{flex:0 1 auto}
+  body.share-readonly header:not(.share-pill-row) #share-readonly{margin:0 auto 0 -8px}
+}
+@media(max-width:900px){
+  /* The zero-height break item forces the pill onto its own row; the negative margin cancels its extra row gap. */
+  body.share-readonly header{flex-wrap:wrap}
+  body.share-readonly header:has(>#share-readonly:not([hidden]))::after{content:"";order:1;flex-basis:100%}
+  body.share-readonly #share-readonly:not([hidden]){order:2;max-width:100%;margin-top:-10px}
+}
+body.share-readonly header.share-pill-row{flex-wrap:wrap}
+body.share-readonly header.share-pill-row:has(>#share-readonly:not([hidden]))::after{content:"";order:1;flex-basis:100%}
+body.share-readonly header.share-pill-row>#share-readonly:not([hidden]){order:2;max-width:100%;margin-top:-10px}
+/* Measuring mode, applied and removed within one script task: every item at its natural single-row width. Above 900px it also undoes
+   .share-pill-row, so the pill is measured as it would sit beside the title without removing the class first. */
+body.share-readonly header.share-pill-measure,body.share-readonly header.share-pill-measure>.header-actions{flex-wrap:nowrap}
+body.share-readonly header.share-pill-measure>:is(.page-identity,#share-readonly,.header-actions){flex:none}
+@media(min-width:901px){
+  body.share-readonly header.share-pill-measure:has(>#share-readonly:not([hidden]))::after{content:none}
+  body.share-readonly header.share-pill-measure>#share-readonly:not([hidden]){order:0;max-width:min(320px,100%);margin:0 auto 0 -8px}
+}
+#share-readonly>span{flex:none;white-space:pre}
+#share-readonly>[data-share-part=owner]{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.share-dialog{width:min(470px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);overflow:auto}
+.share-dialog .dialog-actions{flex-wrap:wrap;margin-top:10px}
+.share-pill{display:inline-flex;white-space:nowrap;flex:none;align-items:center;padding:2px 7px;border:1px solid #cbdcf5;border-radius:5px;background:#edf4ff;color:#28528f;font-size:11px}
+.share-members{display:grid;gap:6px;padding:0;list-style:none}
+.share-members li{padding:8px;border:1px solid #d5deeb;border-radius:7px;overflow-wrap:anywhere}
+.share-member,.share-tags{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.share-tags{margin:6px 0}
+.share-warning,.share-dialog [role=alert]{color:#803f0f;background:#fff2e1;padding:5px 7px;border-radius:5px}
+.share-dialog.share-center-dialog{width:min(920px,calc(100vw - 24px))}
+.share-notices{position:sticky;top:0;z-index:2;display:grid;gap:6px;margin:0 0 8px}
+.share-notices[hidden]{display:none}
+#customer-sharing .share-notice{display:flex;gap:8px;align-items:center;margin:0;box-shadow:0 2px 6px #0f172a1f}
+.share-notice span{flex:1;min-width:0;overflow-wrap:anywhere}
+.share-notice button{flex:none}
+.share-summary{margin:0 0 10px;color:#475569}
+.share-panes{display:grid;grid-template-columns:240px minmax(0,1fr);gap:14px;min-height:360px}
+.share-list{border-right:1px solid #e2e8f0;padding-right:12px;overflow:auto;max-height:62vh}
+.share-list h3,.share-detail h4{margin:10px 0 6px;font-size:12px;color:#64748b;font-weight:600}
+.share-list h3:first-child{margin-top:0}
+.share-list ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.share-customer{display:grid;gap:2px;width:100%;padding:8px 10px;text-align:left;white-space:normal;overflow-wrap:anywhere;border-color:transparent;background:transparent}
+.share-customer small{color:#64748b;font-weight:400}
+.share-customer[aria-current=true]{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
+.share-detail{min-width:0;overflow:auto;max-height:62vh}
+.share-heading{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.share-heading h3{margin:0;overflow-wrap:anywhere}
+.share-levels{display:none;margin-bottom:8px}
+.share-invite{display:grid;gap:8px;margin:12px 0 4px;padding:10px;border:1px solid #d5deeb;border-radius:8px;background:#f8fafc}
+.share-invite-line{display:flex;gap:6px}
+.share-invite-line input{flex:1;min-width:0}
+.share-invite-line button{flex:none}
+.share-chips{display:flex;flex-wrap:wrap;gap:5px}
+.share-chip{padding:3px 9px;border:1px solid #cbd5e1;border-radius:999px;background:white;color:#64748b;font-size:12px;white-space:nowrap}
+.share-chip[aria-pressed=true]{background:#2257b9;border-color:#2257b9;color:white}
+/* Outrank the generic `.account-dialog li` flex row and its first-span auto margin. */
+#customer-sharing .share-members li{display:block;margin:0}
+#customer-sharing .share-members li span:first-child{margin-right:0}
+#customer-sharing .share-members li.share-row{display:grid;gap:6px}
+#customer-sharing .share-list li{display:block;margin:0}
+.share-member strong{flex:1;min-width:0;overflow-wrap:anywhere}
+.share-remove{margin-left:auto;border-color:transparent;background:transparent;color:#b91c1c}
+.share-confirm{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 8px;border-radius:6px;background:#fef2f2;color:#7f1d1d}
+.share-confirm span{flex:1;min-width:160px}
+.share-hint{margin:2px 0;color:#64748b;font-size:12px}
+.share-warning{margin:2px 0;font-size:12px}
+@media(max-width:620px){
+  .share-dialog.share-center-dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border-radius:0}
+  .share-panes{grid-template-columns:minmax(0,1fr);min-height:0}
+  .share-list{border-right:0;padding-right:0;max-height:none}
+  .share-detail{max-height:none}
+  .share-center[data-level=detail] .share-list,.share-center[data-level=list] .share-detail{display:none}
+  .share-center[data-level=detail] .share-summary{display:none}
+  .share-levels{display:inline-flex}
+}

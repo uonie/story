@@ -1,0 +1,20 @@
+[Unit]
+Description=Udon Hosted Web/API
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=udon-web
+Group=udon-web
+WorkingDirectory=/opt/udon/current
+EnvironmentFile=/etc/udon/hosted.env
+ExecStart=/usr/bin/node server/start.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

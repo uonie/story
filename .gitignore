@@ -1,0 +1,7 @@
+/artifacts/
+/dist/
+/node_modules/
+/.copilot/
+.env
+.env.*
+/Story-*.json

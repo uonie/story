@@ -1,0 +1,22 @@
+{
+  "name": "story",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/serve.js",
+    "build": "node scripts/build.js",
+    "preview": "node scripts/serve.js --dist",
+    "hosted": "node server/start.js",
+    "db:migrate": "node server/maintain.js migrate",
+    "db:migrate-events": "node scripts/migrate-legacy-events.js",
+    "admin:create": "node server/maintain.js create-admin",
+    "test": "node --test tests/*.test.js",
+    "test:browser": "node tests/browser.js",
+    "test:accounts": "node --test tests/accounts.integration.js"
+  },
+  "dependencies": {
+    "@zxcvbn-ts/language-common": "^4.2.0",
+    "pg": "^8.23.1"
+  }
+}

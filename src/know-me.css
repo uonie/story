@@ -1,0 +1,55 @@
+.know-me{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;color:#334155;font:13px/1.5 Inter,"Segoe UI","Microsoft YaHei",sans-serif}
+.know-me *{box-sizing:border-box}
+.know-me button{font:inherit;cursor:pointer;border:1px solid #cbd5e1;border-radius:4px;background:white;color:#64748b;padding:4px 8px}
+.know-me button:hover{background:#eff6ff;border-color:#93b4fb}
+.know-me :is(button,input,textarea):focus{outline:none;box-shadow:none}
+.know-me.know-me-keyboard :is(button,input,textarea):focus-visible{outline:2px solid #2563eb;outline-offset:1px}
+.know-me .know-me-add{position:absolute;display:grid;place-items:center;width:28px;height:28px;padding:0;line-height:0}
+.know-me-add svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round}
+.know-me-error{margin:0 16px 10px;padding:8px 10px;background:#fff4f1;border:1px solid #dfb4ac;color:#953f32;font-size:12px}
+.know-me-error:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:12px}
+.know-me-scroll{flex:1;min-height:0;min-width:0;overflow:auto;scrollbar-gutter:stable;scroll-padding-bottom:46px;overscroll-behavior:contain;padding:16px;background:#f7f7f7}
+.know-me-stage{position:relative;min-width:100%;min-height:max(200px,100%);background-color:#f7f7f7;background-image:linear-gradient(to right,white 1px,transparent 1px),linear-gradient(to bottom,white 1px,transparent 1px);background-size:var(--know-me-grid) var(--know-me-grid);background-position:0 0}
+.know-me[data-know-me-background="white"] :is(.know-me-scroll,.know-me-stage),.know-me-bg-white{background-color:#fff;background-image:none}
+.know-me[data-know-me-background="gray"] :is(.know-me-scroll,.know-me-stage),.know-me-bg-gray{background-color:#EEF1F5;background-image:none}
+.know-me[data-know-me-background="dots"] :is(.know-me-scroll,.know-me-stage),.know-me-bg-dots{background-color:#F7F9FC;background-image:radial-gradient(#DBE3ED .85px,transparent .85px);background-size:18px 18px}
+.know-me-bg-matrix{background-color:#f7f7f7;background-image:linear-gradient(to right,white 1px,transparent 1px),linear-gradient(to bottom,white 1px,transparent 1px);background-size:19px 19px}
+.know-me-background-tools{position:absolute;right:18px;bottom:15px;z-index:2;display:flex}
+.know-me-background-menu{position:absolute;bottom:calc(100% + 8px);right:0;min-width:min(184px,calc(100vw - 16px));width:max-content;max-width:calc(100vw - 16px);max-height:min(248px,50dvh);overflow:auto;padding:6px;border:1px solid #d5dde7;border-radius:8px;background:white;box-shadow:0 6px 20px #0f172a12;z-index:3}
+.know-me-background-menu:not([hidden]){display:flex;flex-direction:column;gap:3px}
+.know-me .know-me-background-menu button{display:flex;align-items:center;gap:8px;min-width:0;width:100%;white-space:nowrap;padding:6px;border:0;text-align:left;font-size:12px}
+.know-me-background-preview{display:block;width:34px;height:24px;flex-shrink:0;border:1px solid #d5dde7;border-radius:4px}
+.know-me-background-check{visibility:hidden;margin-left:auto}
+.know-me-background-menu button[aria-pressed="true"] .know-me-background-check{visibility:visible}
+.know-me-empty{margin:0;padding:28px 4px;color:#94a3b8;font-size:12px}
+.know-me-card{position:absolute;border:1px solid #cbd5e1;border-left:3px solid var(--know-me-color);border-radius:8px;background:white;box-shadow:none;outline:none;min-width:160px;min-height:120px}
+.know-me-heading{display:flex;align-items:center;gap:4px;height:32px;padding:3px 8px 3px 14px;border-bottom:1px solid #e2e8f0}
+.know-me .know-me-title{flex:1;min-width:0;width:0;height:25px;line-height:25px;border:0;border-radius:3px;background:transparent;padding:0;margin:0;color:#334155;font:550 13px/25px Inter,"Segoe UI","Microsoft YaHei",sans-serif}
+.know-me .know-me-content{display:block;width:100%;min-height:76px;max-height:none;resize:none;overflow:hidden;border:0;border-radius:0 0 7px 7px;background:#f8fafc;color:#64748b;padding:8px 14px;margin:0;font:12px/20px Inter,"Segoe UI","Microsoft YaHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
+.know-me :is(.know-me-title,.know-me-content)::placeholder{color:#a5afbc;font-weight:400}
+.know-me-title[readonly]{cursor:default;touch-action:none;user-select:none;caret-color:transparent}
+.know-me-content[readonly]{cursor:default;caret-color:transparent}
+.know-me .know-me-editing{background:white;cursor:text}
+.know-me .know-me-delete{display:grid;place-items:center;width:22px;min-width:22px;height:24px;padding:0;border:0;background:transparent;line-height:0;color:#94a3b8}
+.know-me-delete svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:round}
+.know-me .know-me-delete{opacity:0;pointer-events:none}
+.know-me-card:hover .know-me-delete,.know-me-card:focus-within .know-me-delete{opacity:1;pointer-events:auto}
+.know-me .know-me-color{position:absolute;left:-3px;top:8px;bottom:8px;width:3px;border:0 none #64748b;border-radius:0;padding:0;z-index:1;cursor:default;outline:none;box-shadow:none}
+.know-me .know-me-color:hover{border-color:#64748b}
+.know-me-color::after{content:"";position:absolute;inset:0 -6px}
+.know-me .know-me-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;border:0;border-radius:0 0 7px 0;background:transparent;padding:0;cursor:nwse-resize;touch-action:none}
+.know-me-resize::after{content:"";position:absolute;right:3px;bottom:3px;width:7px;height:7px;border-right:2px solid #94a3b8;border-bottom:2px solid #94a3b8;opacity:.5}
+.know-me-manipulating,.know-me-manipulating *{user-select:none}
+.know-me-palette-dialog{position:fixed;inset:0;width:min(380px,calc(100vw - 32px));max-height:calc(100dvh - 32px);margin:auto;padding:14px;border:1px solid #cbd5e1;border-radius:8px;background:white;color:#64748b;overflow:auto}
+.know-me-palette-dialog::backdrop{background:#14213950}
+.know-me-palette-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.know-me-palette-dialog strong{font-size:12px;font-weight:500}
+.know-me-palette{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px}
+.know-me .know-me-palette button{aspect-ratio:1;padding:0;min-width:0;display:grid;place-items:center;border:1px solid #63725945;border-radius:3px}
+.know-me-palette button span{visibility:hidden;font-size:10px}
+.know-me-palette button[aria-pressed=true]{outline:2px solid #2563eb;outline-offset:1px}
+.know-me-palette button[aria-pressed=true] span{visibility:visible}
+@media(any-hover:none){.know-me .know-me-delete{opacity:1;pointer-events:auto}}
+@media(max-width:760px){.know-me-scroll{padding:12px}.know-me-background-tools{right:10px;bottom:10px}}
+.know-me.is-readonly [hidden]{display:none!important}
+.know-me.is-readonly .know-me-title[readonly]{touch-action:auto;user-select:text}

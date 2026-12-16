@@ -1,0 +1,104 @@
+name: Udon CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Udon tests and build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: Build static files
+        run: npm run build
+      - name: Sharing UI regression (Edge)
+        run: node tests\browser-customer-sharing.js
+      - name: Browser regressions (Edge)
+        env:
+          UDON_URL: http://127.0.0.1:4173/
+        run: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          $server = Start-Process -FilePath node -ArgumentList 'scripts\serve.js','--dist','--port','4173' -PassThru -NoNewWindow
+          try {
+            $ready = $false
+            for ($attempt = 0; $attempt -lt 20; $attempt++) {
+              if ($server.HasExited) { throw "Built preview exited with code $($server.ExitCode)." }
+              try {
+                $ready = (Invoke-WebRequest -Uri $env:UDON_URL -TimeoutSec 2 -SkipHttpErrorCheck).StatusCode -eq 200
+              } catch [System.Net.Http.HttpRequestException] {
+                $ready = $false
+              }
+              if ($ready) { break }
+              Start-Sleep -Milliseconds 250
+            }
+            if (-not $ready) { throw 'Built preview did not respond with HTTP 200.' }
+            foreach ($test in 'browser.js','browser-width-snap.js') {
+              node "tests\$test"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+            $env:UDON_CUSTOMER_IMPORT_ONLY = '1'
+            node tests\browser.js
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Remove-Item Env:UDON_CUSTOMER_IMPORT_ONLY
+            $env:UDON_ARCHITECTURE_ONLY = '1'
+            node tests\browser.js
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Remove-Item Env:UDON_ARCHITECTURE_ONLY
+            $env:UDON_WIKI_ONLY = '1'
+            node tests\browser.js
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            if (-not $server.HasExited) { Stop-Process -Id $server.Id }
+          }
+
+  hosted:
+    name: Hosted API and PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: udon_ci_fixture_only
+          POSTGRES_DB: udon_test_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d udon_test_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install, build, and check Hosted accounts
+        env:
+          UDON_TEST_DATABASE_URL: postgresql://postgres:udon_ci_fixture_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/udon_test_ci
+        run: |
+          npm ci
+          npm run build
+          npm run test:accounts
