@@ -10,12 +10,14 @@ import pg from 'pg';
 import { addCustomer, emptyWorkspace, removeCustomer, setCustomerArchived, validateWorkspace } from '../src/customers.js';
 import { createPool, transaction } from '../server/db.js';
 import { migrateLegacyEvents } from '../scripts/migrate-legacy-events.js';
+import { downgradeArchLinks } from '../scripts/downgrade-arch-links.js';
 import { hashPassword } from '../server/passwords.js';
+import { multiLinkWorkspace } from './architecture-compat-fixtures.js';
 import { fixtureCustomerId, legacySharingWorkspace, sharedName, sharingWorkspace, shareText, sourceIds } from './share-fixtures.js';
 
 const password = () => `z8!${randomBytes(12).toString('hex')}`;
 const tokenHash = cookie => createHash('sha256').update(cookie.slice(cookie.indexOf('=')+1)).digest('hex');
-const workspaceWriter = {'X-Udon-Workspace-Writer':'arch-v3'};
+const workspaceWriter = {'X-Udon-Workspace-Writer':'arch-v4'};
 const setupGrant = () => {
   const code = randomBytes(32).toString('hex');
   return {code,sha256:createHash('sha256').update(code,'utf8').digest('hex')};
@@ -327,7 +329,7 @@ hostedTest('Hosted accounts against PostgreSQL', async ({
     const directSnapshot=async()=>(await pool.query('SELECT revision,snapshot FROM udon_workspace WHERE account_id=$1',[a.id])).rows[0];
     const acknowledged=await directSnapshot();
     assert.deepEqual(acknowledged,{revision,snapshot:storedFirst});
-    for (const writer of [{},{'X-Udon-Workspace-Writer':'unknown'},{'X-Udon-Workspace-Writer':'wiki-v1'},{'X-Udon-Workspace-Writer':'wiki-v2'},{'X-Udon-Workspace-Writer':'wiki-v3'}]) {
+    for (const writer of [{},{'X-Udon-Workspace-Writer':'unknown'},{'X-Udon-Workspace-Writer':'wiki-v1'},{'X-Udon-Workspace-Writer':'wiki-v2'},{'X-Udon-Workspace-Writer':'wiki-v3'},{'X-Udon-Workspace-Writer':'arch-v3'}]) {
       const {value}=await api('workspace',409,{method:'PUT',session:secondDevice,body:legacy,writer});
       assert.equal(value.error,'workspace_conflict','a legacy writer with the current revision cannot erase the Wiki');
     }
@@ -614,7 +616,7 @@ hostedTest('Hosted workspace sharing isolates live module data, grants, and work
   assert.deepEqual(Object.keys(storyBoard.value.content),['story','architecture']);
   assert.deepEqual(Object.keys(trackBoard.value.content),['track','wiki']);
   // Without WIKI the ARCH node keeps no link to the converted Event page.
-  assert(storyBoard.value.content.architecture[0].shapes.every(shape=>!('link' in shape)));
+  assert(storyBoard.value.content.architecture[0].shapes.every(shape=>!('link' in shape)&&!('links' in shape)));
   // WIKI shows every page, including the tagged page converted from the old Event.
   for (const text of [shareText.inline,shareText.independent,shareText.wiki,shareText.event]) assert(JSON.stringify(trackBoard.value).includes(text));
   assert.deepEqual(trackBoard.value.content.wiki.filter(page=>page.tag).map(({tag,date,time})=>({tag,date,time})),
@@ -769,6 +771,27 @@ hostedTest('Hosted EVENT conversion keeps shared legacy customers editable, impo
   assert.equal((await save(4,validateWorkspace(structuredClone(legacy)),'import')).value.revision,5);
   await accepted();
   assert.deepEqual((await shared()).content,baseline.content);
+});
+
+hostedTest('ARCH rollback downgrade is dry-run by default, revision guarded, and idempotent', async ctx=>{
+  const {pool} = ctx;
+  const {owner} = await sharingAccounts(ctx);
+  const upgraded = multiLinkWorkspace();
+  await pool.query('UPDATE udon_workspace SET snapshot=$2::jsonb,revision=7 WHERE account_id=$1',[owner.id,JSON.stringify(upgraded)]);
+  const stored = async () => (await pool.query('SELECT revision,snapshot FROM udon_workspace WHERE account_id=$1',[owner.id])).rows[0];
+  const lines = [], log = line => lines.push(JSON.parse(line));
+  const counts = {diagrams:1,shapes:2,droppedLinks:4,sides:2};
+  assert.deepEqual(await transaction(pool,db=>downgradeArchLinks(db,{log})),{workspaces:1,downgraded:0,failed:0,...counts});
+  assert.deepEqual(lines[0],{account:owner.id,revision:7,...counts});
+  assert.deepEqual(await stored(),{revision:7,snapshot:upgraded});
+  assert.deepEqual(await transaction(pool,db=>downgradeArchLinks(db,{apply:true,log})),{workspaces:1,downgraded:1,failed:0,...counts});
+  const applied = await stored();
+  assert.equal(applied.revision,8);
+  assert(!JSON.stringify(applied.snapshot).includes('"links"') && !JSON.stringify(applied.snapshot).includes('"side"'));
+  assert.deepEqual(applied.snapshot.customers[0].architectureDiagrams[2].shapes[0].link,{type:'wiki',id:'page-a'});
+  assert.deepEqual(await transaction(pool,db=>downgradeArchLinks(db,{apply:true,log})),
+    {workspaces:0,downgraded:0,failed:0,diagrams:0,shapes:0,droppedLinks:0,sides:0});
+  assert.equal((await stored()).revision,8);
 });
 
 if (process.env.UDON_TEST_BROWSER === '1') hostedTest('Hosted first setup and workspace regressions in Edge', async ({

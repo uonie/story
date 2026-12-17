@@ -60,7 +60,7 @@ export async function smokeArchitecture({send,evaluate,poll,pointerClick,key,rel
     assert.equal(migrated.title,'Renamed flow');
     assert.deepEqual(migrated.v1,legacyDiagram,'original v1 diagram is preserved for rollback');
     assert.deepEqual(migrated.shapes.map(shape=>shape.link),[{type:'wiki',id:'handoff'},{type:'wiki',id:'deleted-event'}]);
-    assert.ok(migrated.shapes.every(shape=>!shape.link||shape.link.type==='wiki'),'no EVENT link type survives');
+    assert.ok(migrated.shapes.every(shape=>!('links' in shape)&&shape.link.type==='wiki'),'no EVENT link type survives and one WIKI link keeps the legacy field');
 
     // A visible WIKI link opens the converted page.
     await click('.arch-link-list [data-open-link="api"]');
@@ -166,7 +166,7 @@ export async function smokeArchitecture({send,evaluate,poll,pointerClick,key,rel
     };
     // Give the properties panel a long WIKI link label so wrapping/ellipsis is exercised.
     const longText = 'Customer-facing API gateway with authentication, rate limiting and regional request routing';
-    await evaluate(`(()=>{const g=${graphOf},n=g.getNodes().find(n=>n.getData()?.link);g.cleanSelection();g.select(n);})()`);
+    await evaluate(`(()=>{const g=${graphOf},n=g.getNodes().find(n=>n.getData()?.links?.length);g.cleanSelection();g.select(n);})()`);
     await wait("!!document.querySelector('.arch-props textarea[data-p=text]')");
     await evaluate(`(el=>{el.value=${JSON.stringify(longText)};el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));})(document.querySelector('.arch-props textarea[data-p=text]'))`);
     await evaluate(`void ${graphOf}.cleanSelection()`);
@@ -560,7 +560,7 @@ export async function checkArchitectureReadOnly({evaluate,poll}) {
       edges:[{id:'e1',src:'s1',tgt:'s2',route:'orth',points:[]}]},
       {schema:2,id:'d2',title:'Second',meta:{grid:true,snap:true,gridSize:10,defaultRoute:'orth',bg:'#ffffff'},shapes:[{id:'t1',kind:'cloud.vm',x:40,y:40,w:120,h:80,text:'Other'}],edges:[]}];
     const view = createArchitectureView({host,getDiagrams:()=>projected,getWikiPages:()=>[{id:'w1',title:'Runbook'}],
-      onChange:d=>{changes.push(d);return true;},onOpenLink:id=>{opened.push(id);return true;},scope:'share',readOnly:true});
+      onChange:d=>{changes.push(d);return true;},onOpenLink:link=>{opened.push(link?.id);return true;},scope:'share',readOnly:true});
     const editor = await view.ready;
     const graph = editor.graph;
     const html = host.innerHTML;

@@ -154,6 +154,22 @@ test('a v2 backup with legacy events imports them as tagged Wiki pages whose lin
   assert.deepEqual(fromLegacy.wikiPages,incoming.wikiPages,'importing the same old file always yields the same pages');
 });
 
+test('Architecture STORY / TRACK / card links require their module and keep their state',()=>{
+  const {current,source} = customerImportFixtures();
+  const links = [{type:'node',id:'person'},{type:'card',track:'track-live',id:'card'}];
+  const withLinks = structuredClone(source);
+  withLinks.customers[0].architectureDiagrams = [{schema:2,id:'linked',title:'Linked',rev:0,meta:{grid:true,snap:true,gridSize:10,defaultRoute:'orthogonal',bg:'#ffffff'},
+    shapes:[{id:'a',kind:'rect',x:0,y:0,w:100,h:60,text:'A',links}],edges:[]}];
+  const backup = validateWorkspace(withLinks), id = backup.customers[0].id;
+  assert.throws(()=>planCustomerImport(emptyWorkspace(),backup,[create(id,'Arch only','architecture')],makeId),/STORY|TRACK|Story|Track/);
+  const all = planCustomerImport(emptyWorkspace(),backup,[create(id,'All',...IMPORT_MODULES)],makeId).workspace.customers[0];
+  assert.deepEqual(all.architectureDiagrams[0].shapes[0].links,links);
+  const missing = structuredClone(withLinks);
+  missing.customers[0].architectureDiagrams[0].shapes[0].links = [{type:'card',track:'track-live',id:'no-such-card'}];
+  const kept = planCustomerImport(emptyWorkspace(),validateWorkspace(missing),[create(id,'Missing',...IMPORT_MODULES)],makeId).workspace.customers[0];
+  assert.equal(kept.architectureDiagrams[0].shapes[0].links[0].id,'no-such-card','an already broken link stays as it was');
+});
+
 test('combined import enforces the 5 MiB UTF-8 limit, even when both input workspaces fit',()=>{
   const notes = Array.from({length:100},(_,i)=>({...fixtureNote(`Note ${i}`),id:`note-${i}`,content:'字'.repeat(10000)}));
   const current = fixtureWorkspace({...fixtureCustomer('before','Large fixture','Before'),knowMeCards:notes});

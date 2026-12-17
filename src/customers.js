@@ -9,7 +9,7 @@ import { validateWikiPages } from './wiki-model.js';
 export const DEFAULT_VIEWPORT = {x:30,y:30,zoom:0.7};
 export const WORKSPACE_BACKUP_LIMIT = 5*1024*1024;
 export const WORKSPACE_WRITER_HEADER = 'x-udon-workspace-writer';
-export const WORKSPACE_WRITER_VERSION = 'arch-v3';
+export const WORKSPACE_WRITER_VERSION = 'arch-v4';
 export const WORKSPACE_OPERATION_HEADER = 'x-udon-workspace-operation';
 const graphemes = new Intl.Segmenter();
 const emptyGraph = () => ({version:1,nodes:[],edges:[]});

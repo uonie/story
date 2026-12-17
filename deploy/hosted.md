@@ -80,6 +80,14 @@ Hosted 是显式启动的 Node Web/API + PostgreSQL 模式。`dev`、静态 buil
   ```
 
   `--apply` 在一个事务中转换所有仍含 `events`/`eventFolders` 的快照，每行 revision+1；任一快照失败则整体回滚并以非零状态退出。脚本幂等，再次运行报告 0 个快照。旧字段不再保留，**回滚只能恢复上线前备份**（旧版本不认识转换后的带标签页和 `wiki-v3`）。
+- **ARCH 多链接不需要 SQL 迁移。** 图元可关联多个 WIKI 页、STORY 节点、TRACK 或工作卡，连线端点可固定连接边（`side`）。只有一个 WIKI 链接的图元仍存为旧的 `link`，未选择连接边的端点不写 `side`，因此未用新功能的快照与上一版字节一致。写入版本升为 `X-Udon-Workspace-Writer: arch-v4`：旧缓存页面保存得到 `409 workspace_conflict`，保留未确认副本，不覆盖数据；若它读到含 `links`/`side` 的快照会加载失败而不写入；刷新即加载新版本，数据不丢。上一版会拒绝含 `links`/`side` 的整个账号快照，回退前先停写备份，再用有损降级脚本（每个图元只保留第一个 WIKI 链接，其余链接和全部 `side` 丢弃；逐账号输出受影响的图、图元、丢弃链接和 `side` 计数）：
+
+  ```sh
+  sudo -u udon-web /usr/bin/node --env-file=/etc/udon/hosted.env scripts/downgrade-arch-links.js
+  sudo -u udon-web /usr/bin/node --env-file=/etc/udon/hosted.env scripts/downgrade-arch-links.js --apply
+  ```
+
+  默认只读 dry-run；`--apply` 在一个事务中按 revision 乐观锁改写，每行 revision+1，任一快照失败则整体回滚；再次运行报告 0 个快照。降级后再切回旧版本。
 - **不得混跑共享版本与较旧的可写服务。** 旧后端不能保护共享工作区的生命周期。在退回不含共享的应用前先停写并备份 PostgreSQL；如确需回退，须在停机事务中撤掉全部待接受/已接受授权及共享锚点，保留必要审计记录。重新升级后由所有者重新邀请，不恢复旧 ACL。已有 Wiki 数据时同时遵守上述旧版 WIKI 的写入限制。
 - 当前 GitHub Actions 只有 PR 检查，**没有已配置的网页部署按钮**。如需 `workflow_dispatch`，须在默认分支另外配置：仅接受经验证的固定版本、具最小权限的 VM 发布身份、发布串行锁、私有产物校验、迁移与 HTTPS 验证，以及失败后停写/回滚。生产凭据不进入 PR 作业；合并不触发部署。
 

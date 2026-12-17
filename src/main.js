@@ -11,7 +11,7 @@ import { createWikiView } from './wiki.js';
 import { validateWikiPages, localWikiDate } from './wiki-model.js';
 import { wikiMentionIndex, retargetWikiCards } from './wiki-references.js';
 import { createArchitectureView } from './architecture.js';
-import { validateArchitectureDiagrams } from './architecture-model.js';
+import { architectureLinkHref, validateArchitectureDiagrams } from './architecture-model.js';
 import { t, ui, attr, setText, getLocale, setLocale, subscribe, localize, getLocaleLoadError } from './i18n.js';
 import { afterSave, fitSaveTip, placeSaveTip, SAVE_FAILED } from './save-result.js';
 import { BUILD_VERSION } from './build-info.js';
@@ -649,16 +649,19 @@ function shareMentions(index) {
   return new Map([...index].filter(([,ref])=>!ref.paused&&shareAllows(ref.kind==='node'?'story':'projects')));
 }
 $('#wiki-tab').onclick=customerTab(openWiki,'wiki');
-async function openWikiMention(customer,href) {
-  if(workspace.view!=='customer'||contentView!=='wiki'||customer!==currentCustomer())return false;
+async function openWikiMention(customer,href,from='wiki') {
+  if(workspace.view!=='customer'||contentView!==from||customer!==currentCustomer())return false;
   const ref=shareMentions(wikiMentionIndex(data,{includePaused:!shareMode})).get(href);
   if(!ref)return false;
   const [id,cardId]=ref.ids;
-  if(ref.kind==='node'){showReferencedStoryNode(id);return true;}
+  if(ref.kind==='node'){
+    if(from!=='wiki'&&(!await flushSpecialEdits()||contentView!==from||customer!==currentCustomer()))return false;
+    showReferencedStoryNode(id);return true;
+  }
   if(!await openProjectFocus(id))return false;
   if(ref.kind==='track'||projectFocus.revealWorkCard(id,cardId))return true;
   await projectFocus.close();
-  contentView='wiki';renderNavigation();return false;
+  contentView=from;renderNavigation();return false;
 }
 function showReferencedStoryNode(id) {
   contentView='story';revealStoryPath(id);selected=id;selectedIds=new Set([id]);
@@ -667,13 +670,17 @@ function showReferencedStoryNode(id) {
   render(true);centerOn(id);
   $(`#nodes [data-id="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
 }
-async function openArchitectureLink(customer,id) {
-  if(!shareAllows('wiki')){notify(t('share.referenceUnavailable'),true);return false;}
-  if(workspace.view!=='customer'||contentView!=='architecture'||customer!==currentCustomer()||!customerWiki(customer).some(page=>page.id===id)){
-    notify(t('architecture.error.openLink'),true);return false;
+async function openArchitectureLink(customer,link) {
+  const kind=link?.type;
+  if(!shareAllows(kind==='wiki'?'wiki':kind==='node'?'story':'projects')){notify(t('share.referenceUnavailable'),true);return false;}
+  const here=workspace.view==='customer'&&contentView==='architecture'&&customer===currentCustomer();
+  if(here&&kind==='wiki'&&customerWiki(customer).some(page=>page.id===link.id)){
+    await openWiki();
+    return contentView==='wiki'&&customer===currentCustomer()&&!!wikiView&&await wikiView.openPage(link.id);
   }
-  await openWiki();
-  return contentView==='wiki'&&customer===currentCustomer()&&!!wikiView&&await wikiView.openPage(id);
+  const href=here&&kind!=='wiki'?architectureLinkHref(link):null;
+  if(href&&await openWikiMention(customer,href,'architecture'))return true;
+  notify(t('architecture.error.openLink'),true);return false;
 }
 function flushSpecialEdits() {
   if(contentView==='know-me')return knowMe?.flush()??true;
@@ -713,7 +720,8 @@ async function openArchitecture() {
     const customer=currentCustomer();
     architectureView=createArchitectureView({
       host:$('#architecture-host'),getDiagrams:()=>customer.architectureDiagrams,getWikiPages:()=>customerWiki(customer),
-      onChange:diagrams=>saveArchitecture(customer,diagrams),onOpenLink:id=>openArchitectureLink(customer,id),
+      getMentions:()=>shareMentions(wikiMentionIndex(data,{includePaused:!shareMode})),
+      onChange:diagrams=>saveArchitecture(customer,diagrams),onOpenLink:link=>openArchitectureLink(customer,link),
       onConfirmDelete:title=>confirmAction('architecture.deleteDiagram','architecture.confirmDeleteDiagram',{title},{enterConfirms:true}),
       onDraftChange:updateDraftState,scope:shareMode?'share':hosted?hosted.draftScope(customer.id):customer.id,readOnly:!!shareMode,
       serverStale:()=>!!hosted?.conflict,deferReload:hosted&&!shareMode?intent=>deferArchitectureReload(customer,intent):null,

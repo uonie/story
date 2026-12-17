@@ -8,7 +8,10 @@ const P=(pts)=>(w,h)=>'M'+pts.map(([x,y])=>`${+(x*w).toFixed(2)} ${+(y*h).toFixe
 const rect=(w,h)=>`M0 0 H${w} V${h} H0 Z`;
 const rr=(w,h,r)=>`M${r} 0 H${w-r} Q${w} 0 ${w} ${r} V${h-r} Q${w} ${h} ${w-r} ${h} H${r} Q0 ${h} 0 ${h-r} V${r} Q0 0 ${r} 0 Z`;
 const ell=(w,h)=>`M0 ${h/2} A${w/2} ${h/2} 0 1 0 ${w} ${h/2} A${w/2} ${h/2} 0 1 0 0 ${h/2} Z`;
-const cyl=(w,h)=>{const e=h*.12;return `M0 ${e} A${w/2} ${e} 0 0 1 ${w} ${e} V${h-e} A${w/2} ${e} 0 0 1 0 ${h-e} Z M0 ${e} A${w/2} ${e} 0 0 0 ${w} ${e}`;};
+// path() is the closed, filled silhouette; deco() holds interior detail lines that are stroked only, so an
+// inner sub-path can never punch a hole into the fill (nonzero winding) or be filled itself.
+const cyl=(w,h)=>{const e=h*.12;return `M0 ${e} A${w/2} ${e} 0 0 1 ${w} ${e} V${h-e} A${w/2} ${e} 0 0 1 0 ${h-e} Z`;};
+const cylDeco=(w,h)=>{const e=h*.12;return `M0 ${e} A${w/2} ${e} 0 0 0 ${w} ${e}`;};
 const doc_=(w,h)=>`M0 0 H${w} V${h*.85} C${w*.75} ${h*.7} ${w*.25} ${h*1.05} 0 ${h*.88} Z`;
 const star=(w,h)=>{let p=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?.4:1;p.push([.5+.5*r*Math.cos(a),.52+.5*r*Math.sin(a)]);}return P(p)(w,h);};
 def('General','rect','矩形','Rectangle',120,60,rect);
@@ -17,10 +20,10 @@ def('General','ellipse','椭圆','Ellipse',120,80,ell);
 def('General','square','正方形','Square',80,80,rect);
 def('General','circle','圆','Circle',80,80,ell);
 def('General','text','文本','Text',100,30,rect,{txt:['文本','Text'],style:{fill:'none',stroke:'none'}});
-def('General','note','便签','Note',100,90,(w,h)=>`${P([[0,0],[.8,0],[1,.2],[1,1],[0,1]])(w,h)} M${w*.8} 0 V${h*.2} H${w}`,{style:{fill:'#FFE399',stroke:'#FFB900'}});
-def('General','cylinder','圆柱','Cylinder',70,90,cyl);
+def('General','note','便签','Note',100,90,P([[0,0],[.8,0],[1,.2],[1,1],[0,1]]),{deco:(w,h)=>`M${w*.8} 0 V${h*.2} H${w}`,style:{fill:'#FFE399',stroke:'#FFB900'}});
+def('General','cylinder','圆柱','Cylinder',70,90,cyl,{deco:cylDeco});
 def('General','cloud','云','Cloud',130,80,(w,h)=>`M${w*.25} ${h*.85} C${w*.02} ${h*.85} ${w*.02} ${h*.45} ${w*.22} ${h*.45} C${w*.22} ${h*.1} ${w*.6} ${h*.05} ${w*.65} ${h*.3} C${w*.95} ${h*.2} ${w} ${h*.6} ${w*.85} ${h*.85} Z`);
-def('General','actor','人物','Actor',36,70,(w,h)=>`M${w*.3} ${h*.14} A${w*.2} ${h*.14} 0 1 0 ${w*.7} ${h*.14} A${w*.2} ${h*.14} 0 1 0 ${w*.3} ${h*.14} M${w/2} ${h*.28} V${h*.65} M0 ${h*.4} H${w} M${w/2} ${h*.65} L0 ${h} M${w/2} ${h*.65} L${w} ${h}`,{lbl:'below',style:{fill:'none'}});
+def('General','actor','人物','Actor',36,70,(w,h)=>`M${w*.3} ${h*.14} A${w*.2} ${h*.14} 0 1 0 ${w*.7} ${h*.14} A${w*.2} ${h*.14} 0 1 0 ${w*.3} ${h*.14} Z`,{lbl:'below',deco:(w,h)=>`M${w/2} ${h*.28} V${h*.65} M0 ${h*.4} H${w} M${w/2} ${h*.65} L0 ${h} M${w/2} ${h*.65} L${w} ${h}`});
 def('General','document','文档','Document',110,80,doc_);
 def('General','container','容器','Container',260,180,(w,h)=>rr(w,h,8),{ct:1,rank:9,style:{fill:'#FFFFFF',stroke:'#8C8279',dash:'4 3',fc:'#454142',fw:600}});
 def('General','hline','直线','Line',140,10,(w,h)=>`M0 ${h/2} H${w}`,{style:{fill:'none'}});
@@ -34,7 +37,7 @@ def('Basic','octagon','八边形','Octagon',90,90,P([[.3,0],[.7,0],[1,.3],[1,.7]
 def('Basic','star','星形','Star',90,86,star);
 def('Basic','cross','十字','Cross',80,80,P([[.35,0],[.65,0],[.65,.35],[1,.35],[1,.65],[.65,.65],[.65,1],[.35,1],[.35,.65],[0,.65],[0,.35],[.35,.35]]));
 def('Basic','callout','标注','Callout',120,80,P([[0,0],[1,0],[1,.7],[.45,.7],[.25,1],[.28,.7],[0,.7]]));
-def('Basic','cube','立方体','Cube',100,90,(w,h)=>`M0 ${h*.2} L${w*.2} 0 H${w} V${h*.8} L${w*.8} ${h} H0 Z M0 ${h*.2} H${w*.8} V${h} M${w*.8} ${h*.2} L${w} 0`);
+def('Basic','cube','立方体','Cube',100,90,(w,h)=>`M0 ${h*.2} L${w*.2} 0 H${w} V${h*.8} L${w*.8} ${h} H0 Z`,{deco:(w,h)=>`M0 ${h*.2} H${w*.8} V${h} M${w*.8} ${h*.2} L${w} 0`});
 def('Basic','step','步骤','Step',120,50,P([[0,0],[.85,0],[1,.5],[.85,1],[0,1],[.15,.5]]));
 def('Basic','plus','加号','Plus',60,60,P([[.4,0],[.6,0],[.6,.4],[1,.4],[1,.6],[.6,.6],[.6,1],[.4,1],[.4,.6],[0,.6],[0,.4],[.4,.4]]));
 def('Basic','halfcircle','半圆','Half circle',100,50,(w,h)=>`M0 ${h} A${w/2} ${h} 0 0 1 ${w} ${h} Z`);
@@ -49,13 +52,13 @@ def('Flowchart','fc.decision','判断','Decision',110,80,P([[.5,0],[1,.5],[.5,1]
 def('Flowchart','fc.terminator','开始/结束','Terminator',120,50,(w,h)=>rr(w,h,h/2));
 def('Flowchart','fc.data','数据','Data',120,60,P([[.15,0],[1,0],[.85,1],[0,1]]));
 def('Flowchart','fc.document','文档','Document',120,70,doc_);
-def('Flowchart','fc.predefined','预定义过程','Predefined',120,60,(w,h)=>`${rect(w,h)} M${w*.1} 0 V${h} M${w*.9} 0 V${h}`);
+def('Flowchart','fc.predefined','预定义过程','Predefined',120,60,rect,{deco:(w,h)=>`M${w*.1} 0 V${h} M${w*.9} 0 V${h}`});
 def('Flowchart','fc.manualInput','手动输入','Manual input',120,60,P([[0,.3],[1,0],[1,1],[0,1]]));
 def('Flowchart','fc.preparation','准备','Preparation',120,60,P([[.15,0],[.85,0],[1,.5],[.85,1],[.15,1],[0,.5]]));
 def('Flowchart','fc.connector','连接点','Connector',50,50,ell);
 def('Flowchart','fc.offpage','跨页','Off-page',60,60,P([[0,0],[1,0],[1,.6],[.5,1],[0,.6]]));
 def('Flowchart','fc.delay','延迟','Delay',100,60,(w,h)=>`M0 0 H${w*.6} A${w*.4} ${h/2} 0 0 1 ${w*.6} ${h} H0 Z`);
-def('Flowchart','fc.database','数据库','Database',80,90,cyl);
+def('Flowchart','fc.database','数据库','Database',80,90,cyl,{deco:cylDeco});
 def('Flowchart','fc.display','显示','Display',120,60,(w,h)=>`M0 ${h/2} L${w*.15} 0 H${w*.8} A${w*.2} ${h/2} 0 0 1 ${w*.8} ${h} H${w*.15} Z`);
 // Containers — rank enforces region > az > vnet > subnet nesting
 const CT=(kind,zh,en,stroke,dash,fill,icon,rank)=>def('Containers',kind,zh,en,320,220,(w,h)=>rr(w,h,10),{ct:1,icon,rank,style:{fill,stroke,dash,sw:1.5,fc:stroke,fw:600}});

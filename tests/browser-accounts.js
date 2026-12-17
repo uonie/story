@@ -71,7 +71,7 @@ export async function verifyHostedBrowser({origin,pool,adminPassword,password,ac
         apiRequests.push(request);apiRequestIds.set(value.params.requestId,request);
         const writer = Object.entries(headers).find(([name])=>name.toLowerCase()==='x-udon-workspace-writer')?.[1];
         const writing = method==='PUT'&&url===`${origin}/api/workspace`;
-        if (writer !== (writing ? 'arch-v3' : undefined)) exceptions.push(`Unexpected workspace writer marker on ${method} ${new URL(url).pathname}`);
+        if (writer !== (writing ? 'arch-v4' : undefined)) exceptions.push(`Unexpected workspace writer marker on ${method} ${new URL(url).pathname}`);
         if (writing) {
           workspacePuts++;
           workspacePutStatuses.set(value.params.requestId,null);
@@ -514,23 +514,23 @@ export async function verifyHostedBrowser({origin,pool,adminPassword,password,ac
     const childPage = (await storedPages()).find(page=>page.title==='Private Event').id;
     assert.deepEqual((await storedPages()).map(page=>[page.title,page.tag??null]),[['Private Event','event'],['Draft after expiry',null]]);
 
-    const arch = '#architecture-host', linkSelect = `${arch} .arch-props [data-p=link]`;
+    const arch = '#architecture-host', linkSelect = `${arch} .arch-props [data-p=addLink]`;
     const change = selector => evaluate(`document.querySelector(${string(selector)}).dispatchEvent(new Event('change',{bubbles:true}))`);
     await click('#architecture-tab');await wait(`!document.querySelector('${arch}').hidden&&!!document.querySelector('${arch} .arch-empty [data-a=new]')`);
     await click(`${arch} .arch-empty [data-a=new]`);await wait(`document.querySelectorAll('${arch} .arch-page').length===1`);await saved();
     await fill(`${arch} .arch-title`,'Release topology');await change(`${arch} .arch-title`);
     await wait(`document.querySelector('${arch} .arch-page[aria-selected=true]')?.textContent.trim()==='Release topology'`);await saved();
     await click(`${arch} .arch-shape`);await wait(`!!document.querySelector(${string(linkSelect)})`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll(${string(`${linkSelect} option`)})].map(option=>option.value).filter(Boolean).sort()`),
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll(${string(`${linkSelect} option`)})].map(option=>option.value).filter(Boolean).map(value=>JSON.parse(value)).filter(link=>link.type==='wiki').map(link=>link.id).sort()`),
       (await storedPages()).map(page=>page.id).sort(),'the ARCH link picker targets WIKI pages');
     const beforeReference = await storedWorkspace(alice);
     await blockWrites(async ()=>{
-      await fill(linkSelect,childPage);await change(linkSelect);
+      await fill(linkSelect,JSON.stringify({type:'wiki',id:childPage}));await change(linkSelect);
       await wait(status('saving'));await wait(status('notSaved'));
-      assert.equal(await evaluate(`document.querySelector(${string(linkSelect)}).value`),childPage,'a failed diagram save keeps the edit');
+      assert.equal(await evaluate(`document.querySelector('${arch} .arch-props .arch-link-open')?.textContent.trim()`),'WIKI · Private Event','a failed diagram save keeps the edit');
     });
     assert.deepEqual(await storedWorkspace(alice),beforeReference,'a failed diagram save leaves the acknowledged hosted snapshot intact');
-    const reference = `${arch} .arch-props [data-p=openLink]`;
+    const reference = `${arch} .arch-props [data-p=openLinkAt]`;
     await wait(`!!document.querySelector(${string(reference)})`);await saved();
     await click(reference);
     await wait(`!document.querySelector('#wiki-host').hidden&&${wikiHeading('Private Event')}`);

@@ -2,12 +2,16 @@
 // accepted so older workspaces load, and are migrated lazily the first time ARCH opens.
 import { t } from './i18n.js';
 import { SHAPES } from './architecture-shapes.js';
+import { wikiReferenceHref } from './wiki-references.js';
 
 export const ARCHITECTURE_SHAPES = Object.freeze(['service','database']);
 export const ARCHITECTURE_TITLE_LIMIT = 100;
 export const ARCHITECTURE_COORDINATE_LIMIT = 1000000;
 export const ARCH_LIMITS = Object.freeze({shapes:2000,edges:4000,text:500,label:200,points:50,size:100000,bytes:5*1024*1024});
 export const ARCH_ROUTES = Object.freeze(['orthogonal','straight']);
+export const ARCH_LINK_TYPES = Object.freeze(['wiki','node','track','card']);
+export const ARCH_SIDES = Object.freeze(['t','r','b','l']);
+export const ARCH_LINK_LIMIT = 20;
 
 const STYLE_KEYS = Object.freeze({fill:'color',stroke:'color',fc:'color',sw:[0,20],fs:[6,96],fw:[100,900],dash:'dash',bold:'flag'});
 const EDGE_STYLE_KEYS = Object.freeze({stroke:'color',sw:[0,20],dash:'dash'});
@@ -63,13 +67,44 @@ function validateText(value,limit) {
 }
 
 function validateLink(link) {
-  if (link === undefined) return undefined;
-  if (!fields(link,'type','id') || link.type !== 'wiki' || !isId(link.id)) fail('link');
-  return {type:'wiki',id:link.id};
+  if (!record(link) || !ARCH_LINK_TYPES.includes(link.type) || !isId(link.id)) fail('link');
+  if (link.type === 'card') {
+    if (!fields(link,'type','id','track') || !isId(link.track)) fail('link');
+    return {type:'card',id:link.id,track:link.track};
+  }
+  if (!fields(link,'type','id')) fail('link');
+  return {type:link.type,id:link.id};
+}
+
+export const architectureLinkKey = link => JSON.stringify(link.type === 'card' ? [link.type,link.track,link.id] : [link.type,link.id]);
+
+// A shape keeps up to ARCH_LINK_LIMIT links. Read them through architectureShapeLinks: the legacy single `link` field and `links`
+// are merged here, so callers never look at either field directly.
+export function architectureShapeLinks(shape) {
+  return [...(shape?.link ? [shape.link] : []),...(Array.isArray(shape?.links) ? shape.links : [])];
+}
+
+function validateLinks(shape) {
+  if (shape.links !== undefined && !Array.isArray(shape.links)) fail('link');
+  const seen = new Set(), out = [];
+  for (const link of architectureShapeLinks(shape).map(validateLink)) {
+    const key = architectureLinkKey(link);
+    if (!seen.has(key)) { seen.add(key); out.push(link); }
+  }
+  if (out.length > ARCH_LINK_LIMIT) fail('link');
+  return out;
+}
+
+// Storage form: a lone WIKI link keeps the legacy `link` field so older readers still accept it; only several links or
+// STORY / TRACK / work-card links use `links`. A shape never stores both.
+export function architectureLinkFields(links) {
+  if (!links?.length) return {};
+  return links.length === 1 && links[0].type === 'wiki' ? {link:{type:'wiki',id:links[0].id}} : {links:links.map(link => ({...link}))};
 }
 
 function validateTerminal(end,shapeIds) {
-  if (fields(end,'id') && shapeIds.has(end.id)) return {id:end.id};
+  if (fields(end,'id','side') && shapeIds.has(end.id) && (end.side === undefined || ARCH_SIDES.includes(end.side)))
+    return {id:end.id,...(end.side !== undefined && {side:end.side})};
   if (fields(end,'x','y') && finite(end.x) && finite(end.y)) return {x:end.x,y:end.y};
   return fail('edges');
 }
@@ -128,13 +163,13 @@ export function validateArchitectureDoc(doc) {
     shapeIds.add(shape.id);
   }
   const shapes = doc.shapes.map(shape => {
-    if (!fields(shape,'id','kind','x','y','w','h','text','parent','style','link') || !SHAPES[shape.kind] ||
+    if (!fields(shape,'id','kind','x','y','w','h','text','parent','style','link','links') || !SHAPES[shape.kind] ||
       !finite(shape.x) || !finite(shape.y) || !finite(shape.w) || !finite(shape.h) || shape.w < 1 || shape.h < 1 ||
       shape.w > ARCH_LIMITS.size || shape.h > ARCH_LIMITS.size ||
       (shape.parent !== undefined && (shape.parent === shape.id || !shapeIds.has(shape.parent)))) fail('nodes');
-    const text = validateText(shape.text,ARCH_LIMITS.text), style = validateStyle(shape.style,STYLE_KEYS), link = validateLink(shape.link);
+    const text = validateText(shape.text,ARCH_LIMITS.text), style = validateStyle(shape.style,STYLE_KEYS), links = validateLinks(shape);
     return {id:shape.id,kind:shape.kind,x:shape.x,y:shape.y,w:shape.w,h:shape.h,...(text !== undefined && {text}),
-      ...(shape.parent !== undefined && {parent:shape.parent}),...(style && {style}),...(link && {link})};
+      ...(shape.parent !== undefined && {parent:shape.parent}),...(style && {style}),...architectureLinkFields(links)};
   });
   const byId = new Map(shapes.map(shape => [shape.id,shape]));
   for (const shape of shapes) {
@@ -202,6 +237,8 @@ export function migrateArchitectureV1(diagram,{wikiPages = []} = {}) {
   return {doc,report};
 }
 
+const wikiLinkOf = shape => architectureShapeLinks(shape).find(link => link.type === 'wiki');
+
 // Rollback helper: returns v1 diagrams (backup when present, best-effort conversion otherwise).
 export function downgradeArchitectureDoc(doc) {
   if (!isArchitectureV2(doc)) return doc;
@@ -210,7 +247,7 @@ export function downgradeArchitectureDoc(doc) {
   const titleOf = shape => (shape.text || shape.kind).replace(/[\r\n]+/g,' ').trim().slice(0,ARCHITECTURE_TITLE_LIMIT) || shape.kind;
   const nodes = doc.shapes.filter(shape => !SHAPES[shape.kind]?.ct && shape.kind !== 'text').map(shape => ({id:shape.id,
     type:/db|cylinder|storage|cache/.test(shape.kind) ? 'database' : 'service',title:titleOf(shape),x:clamp(shape.x),y:clamp(shape.y),
-    ...(shape.link && {eventId:shape.link.id})}));
+    ...(wikiLinkOf(shape) && {eventId:wikiLinkOf(shape).id})}));
   const ids = new Set(nodes.map(node => node.id)), pairs = new Set();
   const edges = doc.edges.filter(edge => {
     const pair = JSON.stringify([edge.src.id,edge.tgt.id].sort());
@@ -221,11 +258,21 @@ export function downgradeArchitectureDoc(doc) {
   return {id:doc.id,title:doc.title,nodes,edges};
 }
 
+// STORY / TRACK / work-card links point at the same targets as WIKI @mentions.
+export function architectureLinkHref(link) {
+  return link?.type === 'card' ? wikiReferenceHref('card',link.track,link.id) : wikiReferenceHref(link?.type === 'wiki' ? 'page' : link?.type,link?.id);
+}
+
 // The only place ARCH links are resolved. Missing targets are reported as broken, never thrown.
-export function resolveArchitectureLink(link,{wikiPages = []} = {}) {
-  if (!link || link.type !== 'wiki' || typeof link.id !== 'string') return {ok:false,link};
-  const page = wikiPages.find(item => item.id === link.id);
-  return page ? {ok:true,link,page,title:page.title} : {ok:false,link};
+// `mentions` is the wikiMentionIndex Map (href -> {label,...}) for STORY nodes, TRACKs and work cards.
+export function resolveArchitectureLink(link,{wikiPages = [],mentions} = {}) {
+  if (!record(link) || !ARCH_LINK_TYPES.includes(link.type) || typeof link.id !== 'string') return {ok:false,link};
+  if (link.type === 'wiki') {
+    const page = wikiPages.find(item => item.id === link.id);
+    return page ? {ok:true,link,page,title:page.title} : {ok:false,link};
+  }
+  const target = mentions?.get?.(architectureLinkHref(link));
+  return target ? {ok:true,link,target,title:target.label} : {ok:false,link};
 }
 
 export function architectureCellCount(doc) {

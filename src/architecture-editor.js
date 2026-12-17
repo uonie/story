@@ -1,7 +1,7 @@
 // ARCH v3 editor: adapts the vendored AntV X6 graph to the v2 diagram model. Loaded lazily by architecture.js.
 import { attr, getLocale, subscribe, t, ui } from './i18n.js';
 import { SHAPES, GROUPS, DEF_STYLE, GLYPH, shapeName, shapeText } from './architecture-shapes.js';
-import { ARCH_LIMITS, architectureCellCount, architectureTitle, isArchitectureV2, makeShape, migrateArchitectureV1,
+import { ARCH_LIMITS, ARCH_LINK_LIMIT, architectureCellCount, architectureLinkFields, architectureLinkHref, architectureLinkKey, architectureShapeLinks, architectureTitle, isArchitectureV2, makeShape, migrateArchitectureV1,
   newArchitectureDoc, parseArchitectureImport, resolveArchitectureLink, uid, validateArchitectureDoc } from './architecture-model.js';
 import { clearDraft, loadDraft, saveDraft } from './architecture-cache.js';
 import { afterSave, fitSaveTip, paintSaveChip, SAVE_FAILED, saveChip } from './save-result.js';
@@ -23,9 +23,8 @@ const compact = value => {
   for (const [key,item] of Object.entries(value)) if (item !== undefined && item !== '' && !(Array.isArray(item) && !item.length && key !== 'points')) out[key] = item;
   return out;
 };
-const ports = {groups:Object.fromEntries([['t','top'],['r','right'],['b','bottom'],['l','left']].map(([name,position]) => [name,{position,
-  attrs:{circle:{r:5,magnet:true,stroke:ACC,strokeWidth:1.5,fill:'#fff'}}}]))};
-const PORT_ITEMS = ['t','r','b','l'].map(group => ({id:group,group}));
+const SIDES = ['t','r','b','l'];
+const EDGE_Z = 1000;
 // ARCH colour fields pick from Story's palette (with None/Custom fallbacks).
 const SWATCHES = [...PALETTE].sort((a,b) => a.row-b.row || a.column-b.column);
 const COLOR_KEYS = {fill:{label:'fill',none:true},stroke:{label:'stroke',none:true},fc:{label:'fontColor'},edgeStroke:{label:'stroke'}};
@@ -36,7 +35,7 @@ const tick = value => {
 };
 
 function geomAttrs(shape) {
-  const d = def(shape.kind), {w,h} = shape, out = {body:{d:d.path(w,h)},badge:{transform:`translate(${w-4},4)`}};
+  const d = def(shape.kind), {w,h} = shape, out = {body:{d:d.path(w,h)},deco:{d:d.deco ? d.deco(w,h) : 'M0 0'},badge:{transform:`translate(${w-4},4)`}};
   if (d.tile || d.lbl === 'below') {
     const k = Math.min(w,h)*.52/24;
     out.glyph = {transform:`translate(${(w-24*k)/2},${(h-24*k)/2}) scale(${k})`};
@@ -52,37 +51,130 @@ function geomAttrs(shape) {
 }
 
 function nodeAttrs(shape,linkState) {
-  const d = def(shape.kind), st = styleOf(shape), geom = geomAttrs(shape), icon = d.tile || d.card ? d.glyph : d.ct ? d.icon : null;
+  const links = architectureShapeLinks(shape), d = def(shape.kind), st = styleOf(shape), geom = geomAttrs(shape), icon = d.tile || d.card ? d.glyph : d.ct ? d.icon : null;
   return {
-    body:{...geom.body,fill:st.fill,stroke:st.stroke,strokeWidth:st.sw,strokeDasharray:st.dash || null,pointerEvents:st.fill === 'none' ? 'all' : null},
+    body:{...geom.body,fill:st.fill,stroke:st.stroke,strokeWidth:st.sw,strokeDasharray:st.dash || null,strokeLinejoin:'round',pointerEvents:st.fill === 'none' ? 'all' : null},
+    deco:{...geom.deco,display:d.deco ? null : 'none',fill:'none',stroke:st.stroke,strokeWidth:st.sw,strokeDasharray:st.dash || null,strokeLinejoin:'round',pointerEvents:'none'},
     glyph:icon && GLYPH[icon] ? {...geom.glyph,d:GLYPH[icon],fill:'none',stroke:st.stroke === 'none' ? '#454142' : st.stroke,
       strokeWidth:d.tile ? 1.6 : 1.8,strokeLinecap:'round',strokeLinejoin:'round',display:null} : {display:'none'},
     label:{...geom.label,text:shape.text ?? '',fontSize:st.fs,fill:st.fc,fontWeight:st.bold ? 700 : st.fw},
-    badge:{...geom.badge,display:shape.link ? null : 'none',class:'arch-badge',cursor:'pointer'},
+    badge:{...geom.badge,display:links.length ? null : 'none',class:'arch-badge',cursor:'pointer'},
     badgeBg:{r:8,fill:linkState === false ? '#cf222e' : '#0e7c86',stroke:'#fff',strokeWidth:1.5},
-    badgeIcon:{d:LINK_ICON,fill:'none',stroke:'#fff',strokeWidth:1.4,strokeLinecap:'round'}
+    badgeIcon:{d:LINK_ICON,fill:'none',stroke:'#fff',strokeWidth:1.4,strokeLinecap:'round',display:links.length > 1 ? 'none' : null},
+    badgeCount:{text:links.length > 1 ? String(links.length) : '',x:0,y:0,textAnchor:'middle',textVerticalAnchor:'middle',fontSize:10,fontWeight:700,fill:'#fff',pointerEvents:'none'}
   };
 }
 
 function edgeAttrs(style = {}) {
-  return {line:{stroke:style.stroke || '#454142',strokeWidth:style.sw || 1.5,strokeDasharray:style.dash || null,
-    targetMarker:{name:'block',width:8,height:6},sourceMarker:null}};
+  return {line:{stroke:style.stroke || '#454142',strokeWidth:style.sw || 1.25,strokeDasharray:style.dash || null,strokeLinejoin:'round',
+    targetMarker:{name:'block',width:7,height:5,offset:0},sourceMarker:null}};
 }
 const edgeLabel = text => ({attrs:{label:{text,fontSize:12,fill:'#424a53'},
   body:{fill:'#fff',stroke:'#d0d7de',rx:4,ry:4,refWidth:'140%',refHeight:'130%',refX:'-20%',refY:'-15%'}}});
-const router = route => route === 'straight' ? {name:'normal'} : {name:'orth'};
+const router = route => route === 'straight' ? {name:'normal'} : {name:'archOrth'};
+// Point on side `side` of a bbox at fraction `f` (0..1) along it.
+const sidePoint = (box,side,f) => side === 't' ? {x:box.x+box.width*f,y:box.y} : side === 'b' ? {x:box.x+box.width*f,y:box.y+box.height}
+  : side === 'l' ? {x:box.x,y:box.y+box.height*f} : {x:box.x+box.width,y:box.y+box.height*f};
+// Side of `box` facing `other` (centre-to-centre, normalised by size so wide boxes prefer top/bottom correctly).
+function facingSide(box,other) {
+  const cx = box.x+box.width/2, cy = box.y+box.height/2, ox = other.x+other.width/2, oy = other.y+other.height/2;
+  const dx = (ox-cx)/Math.max(box.width+other.width,1), dy = (oy-cy)/Math.max(box.height+other.height,1);
+  return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'r' : 'l') : (dy >= 0 ? 'b' : 't');
+}
+
+const pointBox = p => ({x:p.x,y:p.y,width:0,height:0});
+const terminalSide = terminal => terminal?.anchor?.name === 'archSide' && SIDES.includes(terminal.anchor.args?.side) ? terminal.anchor.args.side : null;
+// Where edge `edge` meets `node` at end `end`: an explicit side, or the side facing the nearest bend / the other node.
+function endInfo(edge,node,end) {
+  const box = node.getBBox(), vertices = edge.getVertices(), terminal = end === 'source' ? edge.getSource() : edge.getTarget();
+  const otherEnd = end === 'source' ? edge.getTarget() : edge.getSource(), otherCell = end === 'source' ? edge.getTargetCell() : edge.getSourceCell();
+  const near = vertices.length ? pointBox(end === 'source' ? vertices[0] : vertices[vertices.length-1])
+    : otherCell && otherCell !== node ? otherCell.getBBox() : otherEnd && 'x' in otherEnd ? pointBox(otherEnd) : null;
+  const side = terminalSide(terminal) || (near ? facingSide(box,near) : 'r');
+  return {side,key:near ? (side === 't' || side === 'b' ? near.x+near.width/2 : near.y+near.height/2) : 0};
+}
+// Several edges on one side are spread evenly (sorted by where they head, so they never cross); a single edge is centred.
+function sideAnchor(edge,node,end,model) {
+  const box = node.getBBox(), own = endInfo(edge,node,end), mates = [];
+  for (const other of model?.getConnectedEdges(node) ?? [edge]) {
+    for (const otherEnd of ['source','target']) {
+      if ((otherEnd === 'source' ? other.getSourceCellId() : other.getTargetCellId()) !== node.id) continue;
+      if (other.getSourceCellId() === other.getTargetCellId() && otherEnd === 'target' && other !== edge) continue;
+      const info = endInfo(other,node,otherEnd);
+      if (info.side === own.side) mates.push({id:`${other.id}:${otherEnd}`,key:info.key});
+    }
+  }
+  if (!mates.some(item => item.id === `${edge.id}:${end}`)) mates.push({id:`${edge.id}:${end}`,key:own.key});
+  mates.sort((a,b) => a.key-b.key || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const index = mates.findIndex(item => item.id === `${edge.id}:${end}`);
+  return {side:own.side,point:sidePoint(box,own.side,(index+1)/(mates.length+1))};
+}
+const NORMAL = {t:[0,-1],r:[1,0],b:[0,1],l:[-1,0]};
+const STUB = 18;
+// Orthogonal route that leaves and enters perpendicular to the chosen sides, through any user bends.
+function archOrth(vertices,args,view) {
+  const edge = view.cell, src = edge.getSourceCell(), tgt = edge.getTargetCell();
+  const sa = view.sourceAnchor, ta = view.targetAnchor;
+  if (!sa || !ta) return vertices;
+  const sideAt = (cell,p) => {
+    if (!cell) return null;
+    const b = cell.getBBox(), d = {t:Math.abs(p.y-b.y),b:Math.abs(p.y-b.y-b.height),l:Math.abs(p.x-b.x),r:Math.abs(p.x-b.x-b.width)};
+    return Object.entries(d).sort((x,y) => x[1]-y[1])[0][0];
+  };
+  const ss = sideAt(src,sa), ts = sideAt(tgt,ta);
+  const stub = (p,side) => side ? {x:p.x+NORMAL[side][0]*STUB,y:p.y+NORMAL[side][1]*STUB} : {x:p.x,y:p.y};
+  const s1 = stub(sa,ss), t1 = stub(ta,ts), pts = [s1];
+  let horizontal = ss ? ss === 'l' || ss === 'r' : Math.abs(t1.x-s1.x) >= Math.abs(t1.y-s1.y);
+  const stops = [...vertices.map(p => ({x:p.x,y:p.y})),t1];
+  stops.forEach((q,i) => {
+    const p = pts[pts.length-1], last = i === stops.length-1;
+    if (Math.abs(p.x-q.x) < .5 || Math.abs(p.y-q.y) < .5) { pts.push(q); horizontal = Math.abs(p.y-q.y) < .5; return; }
+    if (last && !vertices.length && ts) {
+      const tH = ts === 'l' || ts === 'r';
+      if (horizontal === tH) {
+        if (horizontal) { const mx = (p.x+q.x)/2; pts.push({x:mx,y:p.y},{x:mx,y:q.y}); }
+        else { const my = (p.y+q.y)/2; pts.push({x:p.x,y:my},{x:q.x,y:my}); }
+      } else pts.push(horizontal ? {x:q.x,y:p.y} : {x:p.x,y:q.y});
+    } else if (last && ts) pts.push((ts === 'l' || ts === 'r') ? {x:p.x,y:q.y} : {x:q.x,y:p.y});
+    else { pts.push(horizontal ? {x:q.x,y:p.y} : {x:p.x,y:q.y}); horizontal = !horizontal; }
+    pts.push(q);
+  });
+  const all = [sa,...pts,ta], out = [];
+  for (let i = 1; i < all.length-1; i++) {
+    const a = out.length ? out[out.length-1] : all[0], b = all[i], c = all[i+1];
+    if (Math.abs(a.x-b.x) < .5 && Math.abs(a.y-b.y) < .5) continue;
+    if ((Math.abs(a.x-b.x) < .5 && Math.abs(b.x-c.x) < .5) || (Math.abs(a.y-b.y) < .5 && Math.abs(b.y-c.y) < .5)) continue;
+    out.push(b);
+  }
+  return out;
+}
+let routingRegistered = false;
+function registerRouting(Graph) {
+  if (routingRegistered) return;
+  routingRegistered = true;
+  try {
+    Graph.registerAnchor('archSide',function(nodeView,magnet,ref,args,type) {
+      const edge = this.cell, node = nodeView.cell;
+      const {point} = sideAnchor(edge,node,type,this.graph?.model || edge.model), out = node.getBBox().getCenter();
+      out.x = point.x; out.y = point.y;
+      return out;
+    },true);
+    Graph.registerRouter('archOrth',archOrth,true);
+  } catch { /* already registered */ }
+}
 
 function shapeSvg(kind,size = 30) {
   const d = def(kind), k = Math.min(size/d.w,size/d.h)*.9, w = d.w*k, h = d.h*k, st = {...DEF_STYLE,...d.style};
   const glyphKey = d.tile || d.card ? d.glyph : d.ct ? d.icon : null;
+  const deco = d.deco ? `<path d="${d.deco(w,h)}" fill="none" stroke="${st.stroke === 'none' ? '#8C8279' : st.stroke}" stroke-width="1.2"/>` : '';
   const glyph = glyphKey && GLYPH[glyphKey] ? `<path d="${GLYPH[glyphKey]}" transform="translate(${(w-24*Math.min(w,h)*.5/24)/2},${(h-24*Math.min(w,h)*.5/24)/2}) scale(${Math.min(w,h)*.5/24})" fill="none" stroke="${st.stroke === 'none' ? '#454142' : st.stroke}" stroke-width="1.8"/>` : '';
   const fill = st.fill === 'none' ? 'none' : st.fill, stroke = st.stroke === 'none' ? '#8C8279' : st.stroke;
-  return `<svg viewBox="-2 -2 ${w+4} ${h+4}" width="${size}" height="${size}" aria-hidden="true" focusable="false"><path d="${d.path(w,h)}" fill="${fill}" stroke="${stroke}" stroke-width="1.2"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}/>${glyph}</svg>`;
+  return `<svg viewBox="-2 -2 ${w+4} ${h+4}" width="${size}" height="${size}" aria-hidden="true" focusable="false"><path d="${d.path(w,h)}" fill="${fill}" stroke="${stroke}" stroke-width="1.2"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}/>${deco}${glyph}</svg>`;
 }
 
 let registered = false, drawerSeq = 0;
 
-export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChange,onOpenLink,onConfirmDelete,onDraftChange = () => {},scope = 'local',readOnly = false,serverStale = () => false,deferReload = null,intent = null}) {
+export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMentions = () => new Map(),onChange,onOpenLink,onConfirmDelete,onDraftChange = () => {},scope = 'local',readOnly = false,serverStale = () => false,deferReload = null,intent = null}) {
   const {Graph,Selection,Transform,Snapline,History,Keyboard,Clipboard} = X6;
   const doc_ = host.ownerDocument, win = doc_.defaultView, controller = new win.AbortController();
   const listen = (el,type,fn,options) => el.addEventListener(type,fn,{...options,signal:controller.signal});
@@ -92,10 +184,10 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
     registered = true;
     // The vendored bundle omits X6's built-in shapes, so 'arch' extends the plain Node model.
     try {
-      Graph.registerNode('arch',{markup:[{tagName:'path',selector:'body'},{tagName:'path',selector:'glyph'},
-        {tagName:'text',selector:'label'},{tagName:'g',selector:'badge',children:[{tagName:'circle',selector:'badgeBg'},{tagName:'path',selector:'badgeIcon'}]}],
-      ports},true);
+      Graph.registerNode('arch',{markup:[{tagName:'path',selector:'body'},{tagName:'path',selector:'deco'},{tagName:'path',selector:'glyph'},
+        {tagName:'text',selector:'label'},{tagName:'g',selector:'badge',children:[{tagName:'circle',selector:'badgeBg'},{tagName:'path',selector:'badgeIcon'},{tagName:'text',selector:'badgeCount'}]}]},true);
     } catch { /* already registered */ }
+    registerRouting(Graph);
   }
   const root = doc_.createElement('div'), drawerId = `arch-${++drawerSeq}`;
   root.className = `arch${readOnly ? ' arch-readonly' : ''}`;
@@ -179,7 +271,14 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
   let reportNotice = null, errorNotice = null, editor = null;
 
   const wiki = () => { try { return getWikiPages?.() ?? []; } catch { return []; } };
-  const linkState = link => link ? resolveArchitectureLink(link,{wikiPages:wiki()}).ok : null;
+  const mentions = () => { try { return getMentions?.() ?? new Map(); } catch { return new Map(); } };
+  const resolveLink = (link,ctx = {wikiPages:wiki(),mentions:mentions()}) => resolveArchitectureLink(link,ctx);
+  const linkState = links => {
+    if (!links?.length) return null;
+    const ctx = {wikiPages:wiki(),mentions:mentions()};
+    return links.every(link => resolveLink(link,ctx).ok);
+  };
+  const shapeLinks = shape => architectureShapeLinks(shape);
   const diagrams = () => { const list = getDiagrams?.(); return Array.isArray(list) ? list : []; };
   const titleOfDiagram = item => item?.title || msg('untitled');
 
@@ -212,14 +311,17 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
   function toNode(shape) {
     const d = def(shape.kind);
     return {id:shape.id,shape:'arch',x:shape.x,y:shape.y,width:shape.w,height:shape.h,zIndex:d.ct ? 1+RANK(shape.kind) : 20,
-      ...(shape.parent && {parent:shape.parent}),attrs:nodeAttrs(shape,linkState(shape.link)),
-      data:compact({kind:shape.kind,style:shape.style,link:shape.link})};
+      ...(shape.parent && {parent:shape.parent}),attrs:nodeAttrs(shape,linkState(shapeLinks(shape))),
+      data:compact({kind:shape.kind,style:shape.style,links:shapeLinks(shape)})};
   }
   function toEdge(edge) {
-    const end = term => term.id ? {cell:term.id} : {x:term.x,y:term.y};
-    return {id:edge.id,shape:'edge',source:end(edge.src),target:end(edge.tgt),zIndex:15,router:router(edge.route),
+    return {id:edge.id,shape:'edge',source:terminal(edge.src),target:terminal(edge.tgt),zIndex:EDGE_Z,router:router(edge.route),
       connector:{name:'rounded',args:{radius:6}},vertices:edge.points ?? [],attrs:edgeAttrs(edge.style),
       labels:edge.label ? [edgeLabel(edge.label)] : [],data:compact({style:edge.style})};
+  }
+  function terminal(term) {
+    if (!term.id) return {x:term.x,y:term.y};
+    return term.side ? {cell:term.id,anchor:{name:'archSide',args:{side:term.side}}} : {cell:term.id};
   }
   function toCells(model) {
     const children = new Map();
@@ -232,10 +334,10 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
     const text = node.attr('label/text');
     return compact({id:node.id,kind:data.kind || 'rect',x:Math.round(x),y:Math.round(y),w:Math.max(1,Math.round(width)),h:Math.max(1,Math.round(height)),
       text:typeof text === 'string' && text ? text : undefined,parent:node.getParent()?.id,
-      style:data.style && Object.keys(data.style).length ? data.style : undefined,link:data.link});
+      style:data.style && Object.keys(data.style).length ? data.style : undefined,...architectureLinkFields(data.links)});
   }
   function edgeModel(edge) {
-    const term = end => end?.cell ? {id:end.cell} : {x:Math.round(end?.x ?? 0),y:Math.round(end?.y ?? 0)};
+    const term = end => end?.cell ? {id:end.cell,...(terminalSide(end) && {side:terminalSide(end)})} : {x:Math.round(end?.x ?? 0),y:Math.round(end?.y ?? 0)};
     const text = edge.getLabels()[0]?.attrs?.label?.text, style = edge.getData()?.style;
     return compact({id:edge.id,src:term(edge.getSource()),tgt:term(edge.getTarget()),route:edge.getRouter()?.name === 'normal' ? 'straight' : 'orthogonal',
       points:edge.getVertices().map(p => ({x:Math.round(p.x),y:Math.round(p.y)})),label:typeof text === 'string' && text ? text : undefined,
@@ -251,6 +353,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
 
   // ---------- graph lifecycle ----------
   function mountGraph(model) {
+    clearOverlays();
     graph?.dispose();
     canvasHost.replaceChildren();
     const big = architectureCellCount(model) > VIRTUAL_AT;
@@ -261,10 +364,11 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
       panning:readOnly || MOBILE ? {enabled:true,eventTypes:['leftMouseDown','mouseWheel']} : {enabled:true,eventTypes:['rightMouseDown','mouseWheel']},
       mousewheel:{enabled:true,modifiers:['ctrl','meta'],factor:1.1,minScale:.05,maxScale:4},
       scaling:{min:.05,max:4},
-      interacting:readOnly ? false : {nodeMovable:true,edgeMovable:true,edgeLabelMovable:false,vertexMovable:true,vertexAddable:true,vertexDeletable:true},
-      connecting:{router:{name:'orth'},connector:{name:'rounded',args:{radius:6}},anchor:'center',connectionPoint:'boundary',
+      interacting:readOnly ? false : {nodeMovable:true,edgeMovable:false,edgeLabelMovable:false,vertexMovable:true,vertexAddable:true,vertexDeletable:true},
+      connecting:{router:{name:'archOrth'},connector:{name:'rounded',args:{radius:6}},anchor:{name:'archSide'},
+        connectionPoint:{name:'boundary',args:{sticky:true,extrapolate:true}},
         allowBlank:false,allowLoop:false,allowEdge:false,allowMulti:true,highlight:true,snap:{radius:24},
-        createEdge:() => graph.createEdge({shape:'edge',zIndex:15,attrs:edgeAttrs(),router:{name:'orth'},connector:{name:'rounded',args:{radius:6}}}),
+        createEdge:() => graph.createEdge({shape:'edge',zIndex:EDGE_Z,attrs:edgeAttrs(),router:{name:'archOrth'},connector:{name:'rounded',args:{radius:6}}}),
         validateConnection:({sourceCell,targetCell}) => !!targetCell && targetCell.isNode() && sourceCell !== targetCell},
       embedding:{enabled:!readOnly,findParent:'bbox',validate:({child,parent}) => !!SHAPES[parent.getData()?.kind]?.ct &&
         RANK(child.getData()?.kind) > RANK(parent.getData()?.kind)},
@@ -281,10 +385,41 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
     }
     applying++;
     try { graph.fromJSON({cells:toCells(model)}); } finally { applying--; }
+    // Edges render as they are added, before their side-mates exist; route them again now that the whole diagram is known.
+    for (const edge of graph.getEdges()) graph.findViewByCell(edge)?.update();
     graph.zoomToFit({padding:40,maxScale:1});
     graph.on('scale',() => { win.clearTimeout(zoomTimer); zoomTimer = win.setTimeout(updateZoom,60); });
-    graph.on('node:click',({e,node}) => { if (e.target?.closest?.('.arch-badge')) openLink(node.getData()?.link); });
-    graph.on('node:dblclick',({node}) => { if (readOnly && node.getData()?.link) openLink(node.getData().link); });
+    graph.on('node:click',({e,node}) => { if (e.target?.closest?.('.arch-badge')) openLinks(node,e); });
+    graph.on('node:dblclick',({e,node}) => { if (readOnly && node.getData()?.links?.length) openLinks(node,e); });
+    // Endpoints spread along a side depend on every edge on that side, so re-route neighbours when anything moves.
+    const touched = new Set();
+    let relayoutQueued = false;
+    const relayout = cells => {
+      for (const cell of cells) if (cell) touched.add(cell);
+      if (relayoutQueued) return;
+      relayoutQueued = true;
+      win.queueMicrotask(() => {
+        relayoutQueued = false;
+        const nodes = new Set();
+        for (const cell of touched) {
+          if (cell.isNode?.()) nodes.add(cell);
+          else if (cell.isEdge?.()) { const a = cell.getSourceCell?.(), b = cell.getTargetCell?.(); if (a) nodes.add(a); if (b) nodes.add(b); }
+        }
+        touched.clear();
+        if (!graph) return;
+        const edges = new Set();
+        for (const node of nodes) for (const edge of graph.getConnectedEdges(node)) edges.add(edge);
+        for (const edge of edges) graph.findViewByCell(edge)?.update();
+        placeBendHandles();
+      });
+    };
+    graph.on('node:change:position',({node}) => relayout([node]));
+    graph.on('node:change:size',({node}) => relayout([node]));
+    graph.on('edge:change:source',({edge,previous}) => relayout([edge,previous?.cell && graph.getCellById(previous.cell)]));
+    graph.on('edge:change:target',({edge,previous}) => relayout([edge,previous?.cell && graph.getCellById(previous.cell)]));
+    graph.on('edge:change:vertices',({edge}) => relayout([edge]));
+    graph.on('edge:added',({edge}) => relayout([edge]));
+    graph.on('edge:removed',({edge}) => relayout([graph.getCellById(edge.getSourceCellId?.()),graph.getCellById(edge.getTargetCellId?.())]));
     for (const name of ['cell:added','cell:removed','cell:changed']) graph.on(name,() => { if (!applying) scheduleSync(); });
     updateZoom(); renderAria(model); updateHistory();
   }
@@ -310,21 +445,37 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
     graph.on('selection:changed',({added,removed}) => {
       applying++;
       try {
-        for (const cell of removed) if (cell.isNode?.() && cell.hasPorts?.()) cell.removePorts({noHist:true});
-        for (const cell of added) if (cell.isNode?.() && !cell.hasPorts?.() && !SHAPES[cell.getData()?.kind]?.ct) cell.addPorts(PORT_ITEMS,{noHist:true});
+        for (const cell of removed) if (cell.isEdge?.()) cell.removeTools({noHist:true});
+        for (const cell of added) if (cell.isEdge?.()) addEdgeTools(cell);
       } finally { applying--; }
       renderProps();
+      placeConnectArrows();
+      placeBendHandles();
     });
     graph.on('node:change:size',({node,options}) => {
       if (options?.geom) return;
       node.setAttrs(geomAttrs(nodeShape(node)),{geom:true});
     });
-    graph.on('edge:connected',({edge}) => {
+    graph.on('edge:connected',({edge,isNew,type,previousCell}) => {
       const source = edge.getSourceCellId(), target = edge.getTargetCellId();
-      if (source && target) { edge.setSource({cell:source},{noHist:true}); edge.setTarget({cell:target},{noHist:true}); }
+      if (!source || !target) return;
+      // A reconnected end loses any side pinned to the node it left; the untouched end keeps its side.
+      const keep = (end,which) => {
+        const side = terminalSide(end), moved = !isNew && type === which && previousCell && previousCell.id !== end.cell;
+        return side && !moved ? {cell:end.cell,anchor:{name:'archSide',args:{side}}} : {cell:end.cell};
+      };
+      edge.setSource(keep(edge.getSource(),'source'),{noHist:true}); edge.setTarget(keep(edge.getTarget(),'target'),{noHist:true});
+      if (graph.isSelected(edge)) addEdgeTools(edge);
     });
-    graph.on('edge:mouseenter',({edge}) => edge.addTools([{name:'vertices'}],{noHist:true}));
-    graph.on('edge:mouseleave',({edge}) => edge.removeTools({noHist:true}));
+    graph.on('node:mouseenter',({node}) => showConnectArrows(node));
+    graph.on('node:mouseleave',() => hideConnectArrows());
+    graph.on('node:mousedown',() => hideConnectArrows(true));
+    graph.on('node:moved',({node}) => showConnectArrows(node));
+    graph.on('node:resized',({node}) => showConnectArrows(node));
+    graph.on('translate',() => { placeConnectArrows(); placeBendHandles(); });
+    graph.on('scale',() => { placeConnectArrows(); placeBendHandles(); });
+    graph.on('edge:change:vertices',({edge}) => { if (!bendDrag && graph.isSelected(edge)) win.queueMicrotask(() => graph?.hasCell(edge) && graph.isSelected(edge) && renderProps()); });
+    graph.on('blank:mousedown',() => hideConnectArrows(true));
     graph.on('cell:dblclick',({cell}) => editText(cell));
     graph.on('blank:dblclick',({x,y}) => addShape('rounded',x,y));
     graph.on('history:change',updateHistory);
@@ -564,7 +715,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
     const stored = list.find(item => item.id === id) ?? list[0];
     currentId = stored?.id ?? null;
     renderPages();
-    if (!stored) { doc = null; graph?.dispose(); graph = null; canvasHost.replaceChildren(); showEmpty(true); renderProps(); titleInput.value = ''; return; }
+    if (!stored) { doc = null; clearOverlays(); graph?.dispose(); graph = null; canvasHost.replaceChildren(); showEmpty(true); renderProps(); titleInput.value = ''; return; }
     showEmpty(false);
     let model, report = null;
     if (isArchitectureV2(stored)) { model = structuredClone(stored); baseRev = stored.rev ?? 0; }
@@ -753,7 +904,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
     graph.cleanSelection?.();
     const box = graph.getCellsBBox(graph.getCells()) ?? {x:0,y:0,width:0,height:0}, pad = 20;
     const source = graph.view.svg, svg = source.cloneNode(true);
-    svg.querySelectorAll('.x6-widget-transform,.x6-widget-selection,.x6-cell-tools,.x6-port,.x6-graph-svg-decorator,.x6-graph-svg-overlay').forEach(el => el.remove());
+    svg.querySelectorAll('.arch-conn-arrow,.arch-bend-add,.x6-widget-transform,.x6-widget-selection,.x6-cell-tools,.x6-port,.x6-graph-svg-decorator,.x6-graph-svg-overlay').forEach(el => el.remove());
     const viewport = svg.querySelector('.x6-graph-svg-viewport');
     viewport?.removeAttribute('transform');
     const x = box.x-pad, y = box.y-pad, w = Math.max(1,box.width+pad*2), h = Math.max(1,box.height+pad*2);
@@ -815,11 +966,261 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
   }
 
   // ---------- links ----------
+  const LINK_GROUPS = ['wiki','node','track','card'];
+  function linkLabel(link,state = resolveLink(link)) {
+    const title = state.ok ? state.title || (link.type === 'wiki' ? msg('untitledPage') : link.id) : msg('brokenLinkShort');
+    return `${msg(`linkType.${link.type}`)} · ${title}`;
+  }
   function openLink(link) {
+    closeLinkMenu();
     if (!link) return;
-    const state = resolveArchitectureLink(link,{wikiPages:wiki()});
+    const state = resolveLink(link);
     if (!state.ok) { notice('error',label('brokenLink')); return; }
-    onOpenLink?.(link.id);
+    onOpenLink?.(link,state);
+  }
+  let linkMenu = null;
+  function closeLinkMenu() {
+    if (!linkMenu) return;
+    linkMenu.remove(); linkMenu = null;
+    doc_.removeEventListener('pointerdown',linkMenuOutside,true);
+    doc_.removeEventListener('keydown',linkMenuKey,true);
+  }
+  function linkMenuOutside(event) { if (!linkMenu?.contains(event.target)) closeLinkMenu(); }
+  function linkMenuKey(event) {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeLinkMenu(); canvasHost.focus({preventScroll:true}); }
+    else if (['ArrowDown','ArrowUp'].includes(event.key)) {
+      const items = [...linkMenu.querySelectorAll('button:not([disabled])')], i = items.indexOf(doc_.activeElement);
+      items[(i+(event.key === 'ArrowDown' ? 1 : -1)+items.length)%items.length]?.focus(); event.preventDefault();
+    }
+  }
+  // One link opens directly; several open a small menu next to the badge, like draw.io's multi-link tooltip.
+  function openLinks(node,event) {
+    const links = node.getData()?.links ?? [];
+    if (links.length <= 1) { openLink(links[0]); return; }
+    closeLinkMenu();
+    const ctx = {wikiPages:wiki(),mentions:mentions()}, host = stage.getBoundingClientRect();
+    const box = graph.localToClient(node.getBBox());
+    linkMenu = doc_.createElement('div');
+    linkMenu.className = 'arch-link-menu';
+    linkMenu.setAttribute('role','menu');
+    linkMenu.innerHTML = links.map((link,i) => {
+      const state = resolveLink(link,ctx);
+      return `<button type="button" role="menuitem" data-menu-link="${i}"${state.ok ? '' : ' disabled'} class="${state.ok ? '' : 'broken'}">${esc(linkLabel(link,state))}</button>`;
+    }).join('');
+    Object.assign(linkMenu.style,{left:`${Math.max(4,box.x+box.width-host.left-8)}px`,top:`${Math.max(4,box.y-host.top+8)}px`});
+    linkMenu.onclick = e => { const i = e.target.closest('[data-menu-link]')?.dataset.menuLink; if (i !== undefined) openLink(links[Number(i)]); };
+    stage.append(linkMenu);
+    doc_.addEventListener('pointerdown',linkMenuOutside,true);
+    doc_.addEventListener('keydown',linkMenuKey,true);
+    linkMenu.querySelector('button:not([disabled])')?.focus({preventScroll:true});
+    event?.stopPropagation?.();
+  }
+
+  // ---------- draw.io-style connect arrows: outside the shape, away from the resize handles ----------
+  let arrowNode = null, arrowTimer = 0, arrowEls = null, connectDrag = null;
+  const ARROW_GAP = 20;
+  function connectArrows() {
+    if (arrowEls?.[0]?.isConnected) return arrowEls;
+    arrowEls = SIDES.map(side => {
+      const el = doc_.createElement('div');
+      el.className = `arch-conn-arrow arch-conn-${side}`;
+      el.dataset.side = side; el.hidden = true;
+      el.title = msg('connectHint');
+      el.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 14 9h-4v5H6V9H2z"/></svg>';
+      el.addEventListener('pointerdown',connectDown);
+      el.addEventListener('pointerenter',() => win.clearTimeout(arrowTimer));
+      el.addEventListener('pointerleave',() => hideConnectArrows());
+      stage.append(el);
+      return el;
+    });
+    return arrowEls;
+  }
+  function arrowTarget() {
+    if (connectDrag || editor || readOnly || !graph) return null;
+    if (arrowNode && graph.hasCell(arrowNode)) return arrowNode;
+    const cells = selected();
+    return cells.length === 1 && cells[0].isNode() ? cells[0] : null;
+  }
+  function placeConnectArrows() {
+    if (readOnly || !stage) return;
+    const node = arrowTarget(), els = connectArrows();
+    if (!node) { for (const el of els) el.hidden = true; return; }
+    const box = graph.localToClient(node.getBBox()), host = stage.getBoundingClientRect();
+    const x = box.x-host.left, y = box.y-host.top, w = box.width, h = box.height;
+    const at = {t:[x+w/2,y-ARROW_GAP],r:[x+w+ARROW_GAP,y+h/2],b:[x+w/2,y+h+ARROW_GAP],l:[x-ARROW_GAP,y+h/2]};
+    for (const el of els) {
+      const [px,py] = at[el.dataset.side];
+      el.style.left = `${px}px`; el.style.top = `${py}px`;
+      el.hidden = false;
+    }
+  }
+  function showConnectArrows(node) {
+    if (readOnly || connectDrag) return;
+    win.clearTimeout(arrowTimer);
+    arrowNode = node;
+    placeConnectArrows();
+  }
+  function hideConnectArrows(now) {
+    win.clearTimeout(arrowTimer);
+    const run = () => { arrowNode = null; placeConnectArrows(); };
+    if (now === true) run(); else arrowTimer = win.setTimeout(run,300);
+  }
+  function dropTarget(point,source) {
+    const nodes = graph.getNodesFromPoint(point).filter(node => node !== source);
+    // Prefer the innermost shape: non-containers first, then deeper container ranks.
+    return nodes.sort((a,b) => (SHAPES[a.getData()?.kind]?.ct ? RANK(a.getData().kind) : 99) - (SHAPES[b.getData()?.kind]?.ct ? RANK(b.getData().kind) : 99)).pop() ?? null;
+  }
+  function highlightDrop(node) {
+    if (connectDrag.hover === node) return;
+    if (connectDrag.hover) graph.findViewByCell(connectDrag.hover)?.unhighlight(null,{type:'magnetAdsorbed'});
+    connectDrag.hover = node;
+    if (node) graph.findViewByCell(node)?.highlight(null,{type:'magnetAdsorbed'});
+  }
+  function connectDown(event) {
+    const node = arrowTarget();
+    if (!node || event.button > 0) return;
+    event.preventDefault(); event.stopPropagation();
+    connectDrag = {node,side:event.currentTarget.dataset.side,x:event.clientX,y:event.clientY,edge:null,hover:null,pointer:event.pointerId};
+    for (const el of connectArrows()) el.hidden = true;
+    doc_.addEventListener('pointermove',connectMove,true);
+    doc_.addEventListener('pointerup',connectUp,true);
+    doc_.addEventListener('keydown',connectKey,true);
+  }
+  function connectMove(event) {
+    if (!connectDrag || event.pointerId !== connectDrag.pointer) return;
+    const p = graph.clientToLocal(event.clientX,event.clientY);
+    if (!connectDrag.edge) {
+      if (Math.hypot(event.clientX-connectDrag.x,event.clientY-connectDrag.y) < 4) return;
+      if (graph.getEdges().length >= ARCH_LIMITS.edges) { showError(new Error(t('architecture.error.limit'))); endConnect(); return; }
+      graph.startBatch('connect');
+      connectDrag.edge = graph.addEdge({shape:'edge',zIndex:EDGE_Z,attrs:edgeAttrs(),router:{name:'archOrth'},connector:{name:'rounded',args:{radius:6}},
+        source:{cell:connectDrag.node.id,anchor:{name:'archSide',args:{side:connectDrag.side}}},target:{x:p.x,y:p.y}});
+    }
+    const target = dropTarget(p,connectDrag.node);
+    highlightDrop(target);
+    connectDrag.edge.setTarget(target ? {cell:target.id} : {x:p.x,y:p.y});
+  }
+  function connectKey(event) {
+    if (event.key !== 'Escape' || !connectDrag) return;
+    event.preventDefault(); event.stopPropagation();
+    if (connectDrag.edge) { connectDrag.edge.remove(); graph.stopBatch('connect'); }
+    endConnect();
+  }
+  function cloneBeside(node,side,at) {
+    const shape = nodeShape(node), gap = 80;
+    const pos = at ?? {t:{x:shape.x+shape.w/2,y:shape.y-gap-shape.h/2},r:{x:shape.x+shape.w+gap+shape.w/2,y:shape.y+shape.h/2},
+      b:{x:shape.x+shape.w/2,y:shape.y+shape.h+gap+shape.h/2},l:{x:shape.x-gap-shape.w/2,y:shape.y+shape.h/2}}[side];
+    const clone = addShape(shape.kind,pos.x,pos.y,{w:shape.w,h:shape.h,center:true});
+    if (clone && shape.style) { clone.setData({...clone.getData(),style:shape.style},{overwrite:true}); clone.setAttrs(nodeAttrs(nodeShape(clone),null)); }
+    return clone;
+  }
+  function connectUp(event) {
+    if (!connectDrag || event.pointerId !== connectDrag.pointer) return;
+    const {node,side,edge,hover} = connectDrag;
+    if (!edge) {
+      // A plain click on an arrow clones the shape on that side and connects it (draw.io behaviour).
+      graph.startBatch('connect');
+      const clone = cloneBeside(node,side);
+      if (clone) {
+        graph.addEdge({shape:'edge',zIndex:EDGE_Z,attrs:edgeAttrs(),router:{name:'archOrth'},connector:{name:'rounded',args:{radius:6}},
+          source:{cell:node.id},target:{cell:clone.id}});
+        graph.cleanSelection(); graph.select(clone);
+      }
+      graph.stopBatch('connect');
+      endConnect(); return;
+    }
+    if (hover) {
+      edge.setSource({cell:node.id},{});
+      edge.setTarget({cell:hover.id});
+    } else {
+      const p = graph.clientToLocal(event.clientX,event.clientY), clone = cloneBeside(node,side,p);
+      if (clone) { edge.setSource({cell:node.id}); edge.setTarget({cell:clone.id}); } else edge.remove();
+    }
+    graph.stopBatch('connect');
+    if (graph.hasCell(edge)) { graph.cleanSelection(); graph.select(edge); }
+    endConnect();
+  }
+  function endConnect() {
+    if (connectDrag?.hover) graph?.findViewByCell(connectDrag.hover)?.unhighlight(null,{type:'magnetAdsorbed'});
+    connectDrag = null;
+    doc_.removeEventListener('pointermove',connectMove,true);
+    doc_.removeEventListener('pointerup',connectUp,true);
+    doc_.removeEventListener('keydown',connectKey,true);
+    arrowNode = null; placeConnectArrows();
+  }
+
+  // ---------- bends: only on the selected connector, added via explicit midpoint handles ----------
+  function addEdgeTools(edge) {
+    if (readOnly || !graph.isSelected(edge)) return;
+    edge.removeTools({noHist:true});
+    edge.addTools([
+      {name:'vertices',args:{addable:false,removable:true,removeRedundancies:false,snapRadius:8,attrs:{r:5,fill:'#fff',stroke:ACC,'stroke-width':2,cursor:'move'}}},
+      {name:'source-arrowhead',args:{attrs:{d:'M -5 -5 5 -5 5 5 -5 5 Z',fill:'#fff',stroke:ACC,'stroke-width':1.5,cursor:'move'}}},
+      {name:'target-arrowhead',args:{attrs:{d:'M -5 -5 5 -5 5 5 -5 5 Z',fill:'#fff',stroke:ACC,'stroke-width':1.5,cursor:'move'}}}
+    ],{noHist:true});
+    placeBendHandles();
+  }
+  let bendEls = [], bendDrag = null;
+  function placeBendHandles() {
+    for (const el of bendEls) el.remove();
+    bendEls = [];
+    const cells = selected(), edge = cells.length === 1 && cells[0].isEdge() ? cells[0] : null;
+    if (!edge || bendDrag || !stage) return;
+    const view = graph.findViewByCell(edge);
+    if (!view?.sourcePoint || !view?.targetPoint) return;
+    const pts = [view.sourcePoint,...(view.routePoints ?? []),view.targetPoint], host = stage.getBoundingClientRect();
+    for (let i = 0; i < pts.length-1; i++) {
+      const a = pts[i], b = pts[i+1];
+      if (Math.hypot(b.x-a.x,b.y-a.y)*graph.zoom() < 36) continue;
+      const mid = {x:(a.x+b.x)/2,y:(a.y+b.y)/2}, c = graph.localToClient(mid.x,mid.y);
+      const el = doc_.createElement('div');
+      el.className = 'arch-bend-add';
+      el.title = msg('addBendHint');
+      Object.assign(el.style,{left:`${c.x-host.left}px`,top:`${c.y-host.top}px`});
+      el.addEventListener('pointerdown',event => bendDown(event,edge,mid));
+      stage.append(el);
+      bendEls.push(el);
+    }
+  }
+  function bendDown(event,edge,mid) {
+    if (event.button > 0) return;
+    event.preventDefault(); event.stopPropagation();
+    const view = graph.findViewByCell(edge), index = view.getVertexIndex(mid.x,mid.y);
+    bendDrag = {edge,index,pointer:event.pointerId,added:false,start:{x:event.clientX,y:event.clientY}};
+    doc_.addEventListener('pointermove',bendMove,true);
+    doc_.addEventListener('pointerup',bendUp,true);
+  }
+  function bendMove(event) {
+    if (!bendDrag || event.pointerId !== bendDrag.pointer) return;
+    if (!bendDrag.added && Math.hypot(event.clientX-bendDrag.start.x,event.clientY-bendDrag.start.y) < 3) return;
+    const p = graph.snapToGrid(event.clientX,event.clientY), point = {x:Math.round(p.x),y:Math.round(p.y)};
+    if (!bendDrag.added) {
+      if (bendDrag.edge.getVertices().length >= ARCH_LIMITS.points) return;
+      graph.startBatch('add-vertex');
+      bendDrag.edge.insertVertex(point,bendDrag.index);
+      bendDrag.added = true;
+      for (const el of bendEls) el.hidden = true;
+    } else bendDrag.edge.setVertexAt(bendDrag.index,point);
+  }
+  function bendUp(event) {
+    if (!bendDrag || event.pointerId !== bendDrag.pointer) return;
+    const {edge,added} = bendDrag;
+    bendDrag = null;
+    doc_.removeEventListener('pointermove',bendMove,true);
+    doc_.removeEventListener('pointerup',bendUp,true);
+    if (added) graph.stopBatch('add-vertex');
+    if (graph.hasCell(edge) && graph.isSelected(edge)) addEdgeTools(edge);
+  }
+  function clearOverlays() {
+    closeLinkMenu();
+    if (connectDrag) endConnect();
+    for (const el of [...bendEls,...arrowEls ?? []]) el.remove();
+    bendEls = []; arrowEls = null; arrowNode = null; bendDrag = null;
+  }
+  function clearBends(edge) {
+    if (!edge?.getVertices().length) return;
+    edge.setVertices([]);
+    addEdgeTools(edge);
   }
 
   // ---------- palette ----------
@@ -952,11 +1353,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
     }
     const [cell] = cells;
     if (cell.isNode()) {
-      const shape = nodeShape(cell), st = styleOf(shape), pages = wiki();
-      const state = shape.link ? resolveArchitectureLink(shape.link,{wikiPages:pages}) : null;
-      const options = [`<option value="">${esc(msg('noLink'))}</option>`,...pages.map(page =>
-        `<option value="${esc(page.id)}"${shape.link?.id === page.id ? ' selected' : ''}>${esc(page.title || msg('untitledPage'))}</option>`)];
-      if (shape.link && !state.ok) options.push(`<option value="${esc(shape.link.id)}" selected>${esc(msg('brokenLinkOption'))}</option>`);
+      const shape = nodeShape(cell), st = styleOf(shape);
       props.innerHTML = `<h3>${esc(shapeName(shape.kind))}</h3>
         ${field('text',`<textarea data-p="text" rows="3" maxlength="${ARCH_LIMITS.text}">${esc(shape.text ?? '')}</textarea>`)}
         ${colorControls(['fill','stroke','fc'],{fill:st.fill,stroke:st.stroke,fc:st.fc})}
@@ -965,8 +1362,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
           <label class="arch-check"><input type="checkbox" data-p="bold"${st.bold ? ' checked' : ''}>${label('bold')}</label>
           <label class="arch-check"><input type="checkbox" data-p="dash"${st.dash ? ' checked' : ''}>${label('dashed')}</label>
         </div>
-        ${field('link',`<select data-p="link">${options.join('')}</select>`)}
-        ${shape.link ? `<p class="arch-link-state${state.ok ? '' : ' broken'}">${state.ok ? `<button type="button" class="arch-btn" data-p="openLink">${label('openLink')}</button>` : label('brokenLink')}</p>` : ''}
+        ${linkEditor(shapeLinks(shape))}
         <button type="button" class="arch-btn danger" data-p="delete">${label('delete')}</button>`;
     } else {
       const edge = edgeModel(cell), st = edge.style ?? {};
@@ -974,22 +1370,56 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
         ${field('label',`<input data-p="label" maxlength="${ARCH_LIMITS.label}" value="${esc(edge.label ?? '')}">`)}
         ${field('route',`<select data-p="route"><option value="orthogonal"${edge.route === 'orthogonal' ? ' selected' : ''}>${esc(msg('orthogonal'))}</option>
           <option value="straight"${edge.route === 'straight' ? ' selected' : ''}>${esc(msg('straight'))}</option></select>`)}
+        <div class="arch-row arch-sides">
+          ${field('sourceSide',sideSelect('srcSide',edge.src.side,!edge.src.id))}
+          ${field('targetSide',sideSelect('tgtSide',edge.tgt.side,!edge.tgt.id))}
+        </div>
+        <p class="arch-muted arch-hint">${label(edge.points?.length ? 'bendHintHas' : 'bendHint',{n:edge.points?.length ?? 0})}</p>
+        ${edge.points?.length ? `<button type="button" class="arch-btn" data-p="clearBends">${label('clearBends')}</button>` : ''}
         ${colorControls(['edgeStroke'],{edgeStroke:st.stroke ?? '#454142'})}<label class="arch-check"><input type="checkbox" data-p="edgeDash"${st.dash ? ' checked' : ''}>${label('dashed')}</label>
         <button type="button" class="arch-btn danger" data-p="delete">${label('delete')}</button>`;
     }
+  }
+  function sideSelect(key,value,disabled) {
+    return `<select data-p="${key}"${disabled ? ' disabled' : ''}>${['',...SIDES].map(side =>
+      `<option value="${side}"${(value ?? '') === side ? ' selected' : ''}>${esc(msg(side ? `side.${side}` : 'sideAuto'))}</option>`).join('')}</select>`;
+  }
+  function linkEditor(links) {
+    const ctx = {wikiPages:wiki(),mentions:mentions()}, taken = new Set(links.map(architectureLinkKey));
+    const items = links.map((link,i) => {
+      const state = resolveLink(link,ctx);
+      return `<li class="arch-link-item${state.ok ? '' : ' broken'}"><button type="button" class="arch-link-open" data-p="openLinkAt" data-i="${i}"${state.ok ? '' : ' disabled'} title="${esc(state.ok ? msg('openLink') : msg('brokenLink'))}">${esc(linkLabel(link,state))}</button>
+        <button type="button" class="arch-link-remove" data-p="removeLink" data-i="${i}" aria-label="${esc(msg('removeLink'))}" title="${esc(msg('removeLink'))}">×</button></li>`;
+    }).join('');
+    const groups = {wiki:[],node:[],track:[],card:[]};
+    for (const page of ctx.wikiPages) {
+      const link = {type:'wiki',id:page.id};
+      if (!taken.has(architectureLinkKey(link))) groups.wiki.push([JSON.stringify(link),page.title || msg('untitledPage')]);
+    }
+    for (const item of ctx.mentions.values()) {
+      const [a,b] = item.ids, link = item.kind === 'card' ? {type:'card',track:a,id:b} : {type:item.kind,id:a};
+      if (!groups[item.kind] || taken.has(architectureLinkKey(link))) continue;
+      groups[item.kind].push([JSON.stringify(link),item.context ? `${item.label} — ${item.context}` : item.label]);
+    }
+    const full = links.length >= ARCH_LINK_LIMIT;
+    const options = LINK_GROUPS.filter(kind => groups[kind].length).map(kind =>
+      `<optgroup label="${esc(msg(`linkGroup.${kind}`))}">${groups[kind].map(([value,text]) => `<option value="${esc(value)}">${esc(text)}</option>`).join('')}</optgroup>`).join('');
+    return `<div class="arch-field arch-links-field"><span>${label('links')}${links.length ? ` <small>${links.length}/${ARCH_LINK_LIMIT}</small>` : ''}</span>
+      ${links.length ? `<ul class="arch-link-items">${items}</ul>` : `<p class="arch-muted">${label('noLinks')}</p>`}
+      <select data-p="addLink"${full ? ' disabled' : ''} aria-label="${esc(msg('addLink'))}"><option value="">${esc(msg(full ? 'linkLimit' : 'addLink'))}</option>${options}</select></div>`;
   }
   function readOnlyProps() {
     if (!doc) return '';
     return `<h3>${label('readOnly')}</h3><p class="arch-muted">${label('counts',{shapes:doc.shapes.length,edges:doc.edges.length})}</p>${linkList()}`;
   }
   function linkList() {
-    const linked = doc?.shapes.filter(shape => shape.link) ?? [];
+    const linked = doc?.shapes.filter(shape => shapeLinks(shape).length) ?? [];
     if (!linked.length) return '';
-    const pages = wiki();
-    return `<h4>${label('links')}</h4><ul class="arch-link-list">${linked.map(shape => {
-      const state = resolveArchitectureLink(shape.link,{wikiPages:pages});
-      return `<li><button type="button" class="arch-btn" data-open-link="${esc(shape.id)}"${state.ok ? '' : ' disabled'}>${esc(shape.text || shapeName(shape.kind))}${state.ok ? '' : ` · ${esc(msg('brokenLink'))}`}</button></li>`;
-    }).join('')}</ul>`;
+    const ctx = {wikiPages:wiki(),mentions:mentions()};
+    return `<h4>${label('links')}</h4><ul class="arch-link-list">${linked.flatMap(shape => shapeLinks(shape).map((link,i) => {
+      const state = resolveLink(link,ctx);
+      return `<li><button type="button" class="arch-btn" data-open-link="${esc(shape.id)}" data-i="${i}"${state.ok ? '' : ' disabled'}>${esc(shape.text || shapeName(shape.kind))} → ${esc(linkLabel(link,state))}</button></li>`;
+    })).join('')}</ul>`;
   }
   function updateNodeStyle(node,patch) {
     const data = node.getData() || {}, style = {...data.style};
@@ -999,8 +1429,17 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
     graph.startBatch('style');
     node.setData({...data,style:Object.keys(style).length ? style : undefined},{overwrite:true});
     const shape = nodeShape(node);
-    node.setAttrs(nodeAttrs(shape,linkState(shape.link)));
+    node.setAttrs(nodeAttrs(shape,linkState(shapeLinks(shape))));
     graph.stopBatch('style');
+  }
+  function setLinks(node,links) {
+    const data = node.getData() || {};
+    graph.startBatch('link');
+    node.setData({...data,links:links.length ? links : undefined},{overwrite:true});
+    const shape = nodeShape(node);
+    node.setAttrs(nodeAttrs(shape,linkState(shapeLinks(shape))));
+    graph.stopBatch('link');
+    renderProps();
   }
   function updateEdgeStyle(edge,patch) {
     const data = edge.getData() || {}, style = {...data.style};
@@ -1017,14 +1456,14 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
     if (key === 'text' || key === 'label') { if (event.type === 'change') setCellText(cell,target.value); return; }
     if (event.type !== 'change') return;
     if (cell.isNode()) {
-      if (key === 'link') {
-        const data = cell.getData() || {};
-        graph.startBatch('link');
-        cell.setData({...data,link:target.value ? {type:'wiki',id:target.value} : undefined},{overwrite:true});
-        const shape = nodeShape(cell);
-        cell.setAttrs(nodeAttrs(shape,linkState(shape.link)));
-        graph.stopBatch('link');
-        renderProps();
+      if (key === 'addLink') {
+        if (!target.value) return;
+        let link;
+        try { link = JSON.parse(target.value); } catch { return; }
+        const links = cell.getData()?.links ?? [];
+        if (links.length >= ARCH_LINK_LIMIT || links.some(item => architectureLinkKey(item) === architectureLinkKey(link))) return;
+        setLinks(cell,[...links,link]);
+        refocus('[data-p="addLink"]');
         return;
       }
       if (key === 'fs') { const n = Math.max(8,Math.min(72,Math.round(Number(target.value) || 13))); updateNodeStyle(cell,{fs:n}); return; }
@@ -1032,20 +1471,36 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
       if (key === 'dash') { updateNodeStyle(cell,{dash:target.checked ? '5 4' : undefined}); return; }
       if (['fill','stroke','fc'].includes(key)) { updateNodeStyle(cell,{[key]:target.value}); renderProps(); }
     } else {
-      if (key === 'route') { cell.setRouter(router(target.value)); return; }
+      if (key === 'route') { cell.setRouter(router(target.value)); renderProps(); return; }
+      if (key === 'srcSide' || key === 'tgtSide') {
+        const which = key === 'srcSide' ? 'source' : 'target', end = which === 'source' ? cell.getSource() : cell.getTarget();
+        if (!end?.cell) return;
+        const next = target.value ? {cell:end.cell,anchor:{name:'archSide',args:{side:target.value}}} : {cell:end.cell};
+        if (which === 'source') cell.setSource(next); else cell.setTarget(next);
+        addEdgeTools(cell);
+        return;
+      }
       if (key === 'edgeStroke') { updateEdgeStyle(cell,{stroke:target.value}); renderProps(); }
       if (key === 'edgeDash') updateEdgeStyle(cell,{dash:target.checked ? '5 4' : undefined});
     }
   }
   function propsClick(event) {
-    const openId = event.target.closest('[data-open-link]')?.dataset.openLink;
-    if (openId) { openLink(doc?.shapes.find(shape => shape.id === openId)?.link); return; }
+    const opener = event.target.closest('[data-open-link]');
+    if (opener) { openLink(shapeLinks(doc?.shapes.find(shape => shape.id === opener.dataset.openLink))[Number(opener.dataset.i) || 0]); return; }
     if (!readOnly && colorClick(event)) return;
     const key = event.target.closest('button[data-p]')?.dataset.p;
     if (!key) return;
     if (key === 'delete') { const cells = selected(); if (cells.length) graph.removeCells(cells); }
     else if (key === 'group') groupSelection();
-    else if (key === 'openLink') openLink(selected()[0]?.getData()?.link);
+    else if (key === 'openLinkAt') openLink(selected()[0]?.getData()?.links?.[Number(event.target.closest('[data-i]').dataset.i)]);
+    else if (key === 'removeLink') {
+      const [cell] = selected(), i = Number(event.target.closest('[data-i]').dataset.i), links = [...cell?.getData()?.links ?? []];
+      if (!cell || !links[i]) return;
+      links.splice(i,1);
+      setLinks(cell,links);
+      refocus('[data-p="addLink"]');
+    }
+    else if (key === 'clearBends') { const [cell] = selected(); if (cell?.isEdge()) { clearBends(cell); renderProps(); } }
   }
 
   // ---------- accessibility overlay ----------
@@ -1053,7 +1508,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
     const list = $('.arch-aria');
     if (!list || !model) return;
     const max = 300;
-    list.innerHTML = model.shapes.slice(0,max).map(shape => `<li>${esc(shapeName(shape.kind))}${shape.text ? `: ${esc(shape.text)}` : ''}${shape.link ? ` (${esc(msg('link'))})` : ''}</li>`).join('') +
+    list.innerHTML = model.shapes.slice(0,max).map(shape => `<li>${esc(shapeName(shape.kind))}${shape.text ? `: ${esc(shape.text)}` : ''}${shapeLinks(shape).length ? ` (${esc(msg('linkCount',{n:shapeLinks(shape).length}))})` : ''}</li>`).join('') +
       (model.shapes.length > max ? `<li>${esc(msg('moreShapes',{n:model.shapes.length-max}))}</li>` : '');
     const svg = graph?.view?.svg;
     if (svg) { svg.setAttribute('role','img'); svg.setAttribute('aria-label',`${model.title} · ${msg('counts',{shapes:model.shapes.length,edges:model.edges.length})}`); }
@@ -1163,7 +1618,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],onChan
       destroyed = true;
       [syncTimer,draftTimer,saveTimer,zoomTimer].forEach(timer => win.clearTimeout(timer));
       unsubscribe?.(); unfitTip(); controller.abort(); editor?.remove(); drag?.ghost?.remove(); pageResize?.disconnect();
-      graph?.dispose(); graph = null; root.remove();
+      clearOverlays(); graph?.dispose(); graph = null; root.remove();
     }
   };
 }

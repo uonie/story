@@ -1,7 +1,7 @@
 // ARCH tab entry point. The X6 bundle and the editor are fetched only when the tab is opened.
 import { ui } from './i18n.js';
 
-export function createArchitectureView({host,getDiagrams,getWikiPages,onChange,onOpenLink,onConfirmDelete,onDraftChange,scope,readOnly = false,serverStale,deferReload,intent}) {
+export function createArchitectureView({host,getDiagrams,getWikiPages,getMentions,onChange,onOpenLink,onConfirmDelete,onDraftChange,scope,readOnly = false,serverStale,deferReload,intent}) {
   let editor = null, destroyed = false, pendingRefresh = false;
   host.replaceChildren();
   const box = host.ownerDocument.createElement('div');
@@ -11,7 +11,7 @@ export function createArchitectureView({host,getDiagrams,getWikiPages,onChange,o
   host.append(box);
   const ready = Promise.all([import('./vendor/arch-x6.esm.js'),import('./architecture-editor.js')]).then(([X6,{createEditor}]) => {
     if (destroyed) return null;
-    editor = createEditor(X6,{host,getDiagrams,getWikiPages,onChange,onOpenLink,onConfirmDelete,onDraftChange,scope,readOnly,serverStale,deferReload,intent});
+    editor = createEditor(X6,{host,getDiagrams,getWikiPages,getMentions,onChange,onOpenLink,onConfirmDelete,onDraftChange,scope,readOnly,serverStale,deferReload,intent});
     view.editor = editor;
     if (pendingRefresh) editor.refresh();
     onDraftChange?.();

@@ -3,6 +3,7 @@ import { DEFAULT_BOARD_COLUMNS, listTracks, trackHasContent } from './model.js';
 import { markdownLinkHrefs } from './event-markdown.js';
 import { parseWikiReference, wikiMentionIndex } from './wiki-references.js';
 import { t } from './i18n.js';
+import { architectureLinkHref, architectureShapeLinks } from './architecture-model.js';
 
 export const IMPORT_MODULES = Object.freeze(['story','track','knowMe','wiki','architecture']);
 const fail = (key,params) => { throw new Error(t(`import.error.${key}`,params)); };
@@ -61,21 +62,31 @@ function importGraph(story,tracks,version,name) {
     ? {version:2,nodes,edges:story.edges,tracks:shared} : {version:1,nodes,edges:story.edges};
 }
 
+// ARCH links point at WIKI pages, STORY nodes, TRACKs and work cards; a link must not silently break or rebind.
 function verifyModuleLinks(next,source,target,modules) {
-  const {name} = next, {wiki,architecture} = modules;
+  const {name} = next, {architecture} = modules;
   const diagramOwner = architecture ? source : target;
-  if ((wiki || architecture) && diagramOwner?.architectureDiagrams.length) {
-    const pageIds = customer => new Set((customer.wikiPages ?? []).map(page=>page.id));
-    const beforePages = pageIds(diagramOwner), afterPages = pageIds(next);
-    for (const diagram of diagramOwner.architectureDiagrams) {
-      const links = diagram.nodes ? diagram.nodes.filter(node=>node.eventId !== undefined).map(node=>[node.title,node.eventId])
-        : (diagram.shapes ?? []).filter(shape=>shape.link?.type === 'wiki').map(shape=>[shape.text,shape.link.id]);
-      for (const [label,id] of links) {
-        const before = beforePages.has(id), after = afterPages.has(id);
-        if (before !== after) fail(before ? 'missingLink' : 'reboundLink',{
-          name,owner:{key:'import.module.architecture'},dependency:{key:'import.module.wiki'},label,id
-        });
-      }
+  if (!diagramOwner?.architectureDiagrams.length) return;
+  const module = type => type === 'wiki' ? 'wiki' : type === 'node' ? 'story' : 'track';
+  if (!architecture && !['wiki','story','track'].some(key=>modules[key])) return;
+  const pageIds = customer => new Set((customer.wikiPages ?? []).map(page=>page.id));
+  const lookups = new Map();
+  const lookup = (customer,type) => {
+    const key = [customer === next,module(type)].join();
+    if (!lookups.has(key)) lookups.set(key,type === 'wiki' ? pageIds(customer) : wikiMentionIndex(customer.graph ?? {nodes:[],edges:[]},{includePaused:true}));
+    return lookups.get(key);
+  };
+  for (const diagram of diagramOwner.architectureDiagrams) {
+    const links = diagram.nodes ? diagram.nodes.filter(node=>node.eventId !== undefined).map(node=>[node.title,{type:'wiki',id:node.eventId}])
+      : (diagram.shapes ?? []).flatMap(shape=>architectureShapeLinks(shape).map(link=>[shape.text,link]));
+    for (const [label,link] of links) {
+      if (!architecture && !modules[module(link.type)]) continue;
+      const key = link.type === 'wiki' ? link.id : architectureLinkHref(link);
+      const before = lookup(diagramOwner,link.type).has(key), after = lookup(next,link.type).has(key);
+      if (before !== after) fail(before ? 'missingLink' : 'reboundLink',{
+        name,owner:{key:'import.module.architecture'},dependency:{key:`import.module.${module(link.type)}`},label,
+        id:link.type === 'card' ? `${link.track} / ${link.id}` : link.id
+      });
     }
   }
 }

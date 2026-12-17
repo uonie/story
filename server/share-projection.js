@@ -4,7 +4,7 @@ import { listTracks } from '../src/model.js';
 import { parseWikiReference, wikiReferenceHref, WIKI_REFERENCE_SCHEME } from '../src/wiki-references.js';
 import { wikiMailto } from '../src/wiki-mailto.js';
 import { migrateLegacyEvents } from '../src/wiki-migrate.js';
-import { isArchitectureV2, migrateArchitectureV1 } from '../src/architecture-model.js';
+import { architectureLinkFields, architectureShapeLinks, isArchitectureV2, migrateArchitectureV1 } from '../src/architecture-model.js';
 
 const unavailable = {type:'unavailable'};
 const plain = text => ({type:'text',text});
@@ -114,12 +114,24 @@ export function projectSharedCustomer(customer,modules,shareId) {
     const doc = isArchitectureV2(diagram) ? diagram : migrateArchitectureV1(diagram).doc;
     const shapeId = id => alias('shape',doc.id,id);
     let masked = 0;
-    const end = terminal => terminal.id === undefined ? {x:terminal.x,y:terminal.y} : {id:shapeId(terminal.id)};
-    const shapes = doc.shapes.map(({id,kind,x,y,w,h,text,parent,style,link})=>{
-      const visible = link?.type === 'wiki' && wikiRecords.has(link.id);
-      if (link && !visible) masked++;
+    const end = terminal => terminal.id === undefined ? {x:terminal.x,y:terminal.y} :
+      {id:shapeId(terminal.id),...(terminal.side!==undefined&&{side:terminal.side})};
+    // Each link is shared only when its target is part of this share; everything else is dropped and counted.
+    const project = link => {
+      if (link?.type === 'wiki' && wikiRecords.has(link.id)) return {type:'wiki',id:alias('wiki',link.id)};
+      if (link?.type === 'node' && nodes.has(link.id)) return {type:'node',id:alias('node',link.id)};
+      if (link?.type === 'track' && trackRefs.has(link.id)) return {type:'track',id:trackRefs.get(link.id).id};
+      const card = link?.type === 'card' && cardRefs.get(JSON.stringify([link.track,link.id]));
+      return card ? {type:'card',track:card.trackId,id:card.id} : null;
+    };
+    const shapes = doc.shapes.map(shape=>{
+      const {id,kind,x,y,w,h,text,parent,style} = shape, links = [];
+      for (const link of architectureShapeLinks(shape)) {
+        const shared = project(link);
+        if (shared) links.push(shared); else masked++;
+      }
       return {id:shapeId(id),kind,x,y,w,h,...(text!==undefined&&{text}),...(parent!==undefined&&{parent:shapeId(parent)}),
-        ...(style&&{style:{...style}}),...(visible&&{link:{type:'wiki',id:alias('wiki',link.id)}})};
+        ...(style&&{style:{...style}}),...architectureLinkFields(links)};
     });
     const edges = doc.edges.map(({id,src,tgt,route,points,label,style})=>({id:alias('edge',doc.id,id),src:end(src),tgt:end(tgt),route,
       points:points.map(({x,y})=>({x,y})),...(label!==undefined&&{label}),...(style&&{style:{...style}})}));

@@ -36,7 +36,7 @@ export async function verifyStoryPrivacyBrowser({
       case 'PUT /api/workspace':{
         puts++;
         const body=JSON.parse((await Array.fromAsync(req.setEncoding('utf8'))).join(''));
-        if(body.revision!==revision||req.headers['x-udon-workspace-writer']!=='arch-v3')return reply(409,{error:'workspace_conflict'});
+        if(body.revision!==revision||req.headers['x-udon-workspace-writer']!=='arch-v4')return reply(409,{error:'workspace_conflict'});
         attempted=body.workspace;
         if(rejectWrite)return reply(503,{error:'service_unavailable'});
         workspace=attempted;return reply(200,{revision:++revision});

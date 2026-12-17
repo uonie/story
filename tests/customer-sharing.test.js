@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { projectSharedCustomer } from '../server/share-projection.js';
-import { wikiReferenceHref } from '../src/wiki-references.js';
+import { wikiMentionIndex, wikiReferenceHref } from '../src/wiki-references.js';
 import { fixtureCustomerId, sharingWorkspace, shareText, sourceIds } from './share-fixtures.js';
 
 const customer = sharingWorkspace().customers[0];
@@ -90,4 +90,48 @@ test('ARCH v2 projection aliases every id, keeps only visible WIKI links and rep
   assert.deepEqual(b.edges[0].src,{id:b.shapes[1].id});
   assert.deepEqual(b.edges[1].tgt,{x:500,y:5});
   assert.equal(b.edges[0].label,'calls');
+});
+test('ARCH STORY / TRACK / card links are projected only with their module and resolve against the share aliases',()=>{
+  const mentions = [...wikiMentionIndex(customer.graph).values()];
+  const pick = kind => mentions.find(item=>item.kind===kind);
+  const [node,track,card] = ['node','track','card'].map(pick);
+  const links = [{type:'node',id:node.ids[0]},{type:'track',id:track.ids[0]},{type:'card',track:card.ids[0],id:card.ids[1]},{type:'node',id:'secret-missing-node'}];
+  const doc = {schema:2,id:'secret-doc',title:'Links',rev:1,meta:{grid:true,snap:true,gridSize:10,defaultRoute:'orthogonal',bg:'#ffffff'},
+    shapes:[{id:'secret-a',kind:'rect',x:0,y:0,w:100,h:60,text:'A',links}],edges:[]};
+  const source = {...customer,architectureDiagrams:[doc]};
+  const view = modules => projectSharedCustomer(source,modules,'fixture-share');
+  const arch = view(['architecture']).content.architecture[0];
+  assert.equal(arch.masked,4);
+  assert(!('links' in arch.shapes[0]));
+  const full = view(['architecture','story','track']), [shared] = full.content.architecture;
+  assert.equal(shared.masked,1,'only the missing STORY node stays masked');
+  exclude(full.content.architecture,...links.flatMap(link=>[link.id,link.track]).filter(Boolean));
+  const {story,track:boards} = full.content;
+  assert.deepEqual(shared.shapes[0].links.map(link=>link.type),['node','track','card']);
+  const [n,t,c] = shared.shapes[0].links;
+  assert(story.nodes.some(item=>item.id===n.id),'node link uses the STORY alias');
+  const board = boards.find(item=>item.id===t.id);
+  assert(board,'track link uses the TRACK alias');
+  assert(boards.some(item=>item.id===c.track&&item.workPackages.some(pkg=>pkg.id===c.id)),'card link uses the TRACK card alias');
+  assert.equal(view(['architecture','story']).content.architecture[0].masked,3,'TRACK and card links need TRACK');
+});
+test('ARCH links to paused or ambiguous TRACK boards are dropped and chosen sides pass through without raw ids',()=>{
+  const graph = structuredClone(customer.graph);
+  const lane = {id:'dup-lane',name:'Lane',date:'2026-01-02',endDate:'2026-01-09',detail:'',tags:[],comments:[]};
+  const dupCard = {id:'dup-card',name:'Dup card',date:'2026-01-02',detail:'',parentId:'dup-lane',tags:[],comments:[]};
+  for (const id of ['dup-a','dup-b']) graph.nodes.push({...graph.nodes.find(node=>node.id===sourceIds.inline),id,title:id,legacyTrackId:'dup-track',
+    workPackages:[lane,dupCard].map(item=>({...item}))});
+  const pausedCard = graph.nodes.find(node=>node.id==='paused-primary').workPackages.find(item=>item.parentId).id;
+  const links = [{type:'track',id:'paused-primary'},{type:'card',track:'paused-primary',id:pausedCard},
+    {type:'track',id:'dup-track'},{type:'card',track:'dup-track',id:'dup-card'}];
+  const doc = {schema:2,id:'secret-doc',title:'Sides',rev:1,meta:{grid:true,snap:true,gridSize:10,defaultRoute:'orthogonal',bg:'#ffffff'},
+    shapes:[{id:'secret-a',kind:'rect',x:0,y:0,w:100,h:60,text:'A',links},{id:'secret-b',kind:'rect',x:200,y:0,w:100,h:60,text:'B'}],
+    edges:[{id:'secret-edge',src:{id:'secret-a',side:'r'},tgt:{id:'secret-b',side:'l'},route:'orthogonal',points:[]}]};
+  const shared = projectSharedCustomer({...customer,graph,architectureDiagrams:[doc]},['architecture','story','track','wiki'],'fixture-share');
+  const [arch] = shared.content.architecture;
+  assert.equal(arch.masked,4,'paused and duplicate TRACK targets are masked');
+  assert(!('links' in arch.shapes[0])&&!('link' in arch.shapes[0]));
+  assert.deepEqual(arch.edges[0].src,{id:arch.shapes[0].id,side:'r'});
+  assert.deepEqual(arch.edges[0].tgt,{id:arch.shapes[1].id,side:'l'});
+  exclude(arch,'secret-a','secret-b','secret-edge','secret-doc','paused-primary','dup-track','dup-card',pausedCard);
 });
