@@ -479,6 +479,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     graph.on('cell:dblclick',({cell}) => editText(cell));
     graph.on('blank:dblclick',({x,y}) => addShape('rounded',x,y));
     graph.on('history:change',updateHistory);
+    graph.on('history:add',() => { historyAdds++; });
     graph.on('history:undo',() => { updateHistory(); renderProps(); }); graph.on('history:redo',() => { updateHistory(); renderProps(); });
   }
   function updateHistory() {
@@ -1084,6 +1085,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     for (const el of connectArrows()) el.hidden = true;
     doc_.addEventListener('pointermove',connectMove,true);
     doc_.addEventListener('pointerup',connectUp,true);
+    doc_.addEventListener('pointercancel',connectCancel,true);
     doc_.addEventListener('keydown',connectKey,true);
   }
   function connectMove(event) {
@@ -1092,7 +1094,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     if (!connectDrag.edge) {
       if (Math.hypot(event.clientX-connectDrag.x,event.clientY-connectDrag.y) < 4) return;
       if (graph.getEdges().length >= ARCH_LIMITS.edges) { showError(new Error(t('architecture.error.limit'))); endConnect(); return; }
-      graph.startBatch('connect');
+      openDragBatch('connect');
       connectDrag.edge = graph.addEdge({shape:'edge',zIndex:EDGE_Z,attrs:edgeAttrs(),router:{name:'archOrth'},connector:{name:'rounded',args:{radius:6}},
         source:{cell:connectDrag.node.id,anchor:{name:'archSide',args:{side:connectDrag.side}}},target:{x:p.x,y:p.y}});
     }
@@ -1103,8 +1105,25 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
   function connectKey(event) {
     if (event.key !== 'Escape' || !connectDrag) return;
     event.preventDefault(); event.stopPropagation();
-    if (connectDrag.edge) { connectDrag.edge.remove(); graph.stopBatch('connect'); }
+    abortConnect();
+  }
+  function connectCancel(event) {
+    if (connectDrag && event.pointerId === connectDrag.pointer) abortConnect();
+  }
+  // Cancelling a drag (Esc, pointercancel, teardown) restores the pre-drag state and leaves no undo step behind.
+  function abortConnect() {
+    if (!connectDrag) return;
+    if (connectDrag.edge) discardDragBatch('connect');
     endConnect();
+  }
+  let historyAdds = 0, dragBatchAdds = 0;
+  function openDragBatch(name) {
+    dragBatchAdds = historyAdds;
+    graph.startBatch(name);
+  }
+  function discardDragBatch(name) {
+    graph.stopBatch(name);
+    if (historyAdds !== dragBatchAdds) graph.undoAndCancel();
   }
   function cloneBeside(node,side,at) {
     const shape = nodeShape(node), gap = 80;
@@ -1129,12 +1148,14 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
       graph.stopBatch('connect');
       endConnect(); return;
     }
+    // A dragged connector keeps the side it was pulled from, exactly as shown during the drag.
+    const source = {cell:node.id,anchor:{name:'archSide',args:{side}}};
     if (hover) {
-      edge.setSource({cell:node.id},{});
+      edge.setSource(source);
       edge.setTarget({cell:hover.id});
     } else {
       const p = graph.clientToLocal(event.clientX,event.clientY), clone = cloneBeside(node,side,p);
-      if (clone) { edge.setSource({cell:node.id}); edge.setTarget({cell:clone.id}); } else edge.remove();
+      if (clone) { edge.setSource(source); edge.setTarget({cell:clone.id}); } else edge.remove();
     }
     graph.stopBatch('connect');
     if (graph.hasCell(edge)) { graph.cleanSelection(); graph.select(edge); }
@@ -1145,6 +1166,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     connectDrag = null;
     doc_.removeEventListener('pointermove',connectMove,true);
     doc_.removeEventListener('pointerup',connectUp,true);
+    doc_.removeEventListener('pointercancel',connectCancel,true);
     doc_.removeEventListener('keydown',connectKey,true);
     arrowNode = null; placeConnectArrows();
   }
@@ -1189,6 +1211,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     bendDrag = {edge,index,pointer:event.pointerId,added:false,start:{x:event.clientX,y:event.clientY}};
     doc_.addEventListener('pointermove',bendMove,true);
     doc_.addEventListener('pointerup',bendUp,true);
+    doc_.addEventListener('pointercancel',bendCancel,true);
   }
   function bendMove(event) {
     if (!bendDrag || event.pointerId !== bendDrag.pointer) return;
@@ -1196,7 +1219,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     const p = graph.snapToGrid(event.clientX,event.clientY), point = {x:Math.round(p.x),y:Math.round(p.y)};
     if (!bendDrag.added) {
       if (bendDrag.edge.getVertices().length >= ARCH_LIMITS.points) return;
-      graph.startBatch('add-vertex');
+      openDragBatch('add-vertex');
       bendDrag.edge.insertVertex(point,bendDrag.index);
       bendDrag.added = true;
       for (const el of bendEls) el.hidden = true;
@@ -1204,18 +1227,28 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
   }
   function bendUp(event) {
     if (!bendDrag || event.pointerId !== bendDrag.pointer) return;
+    endBend(false);
+  }
+  function bendCancel(event) {
+    if (bendDrag && event.pointerId === bendDrag.pointer) endBend(true);
+  }
+  function endBend(cancel) {
+    if (!bendDrag) return;
     const {edge,added} = bendDrag;
     bendDrag = null;
     doc_.removeEventListener('pointermove',bendMove,true);
     doc_.removeEventListener('pointerup',bendUp,true);
-    if (added) graph.stopBatch('add-vertex');
+    doc_.removeEventListener('pointercancel',bendCancel,true);
+    if (added) cancel ? discardDragBatch('add-vertex') : graph.stopBatch('add-vertex');
     if (graph.hasCell(edge) && graph.isSelected(edge)) addEdgeTools(edge);
+    else placeBendHandles();
   }
   function clearOverlays() {
     closeLinkMenu();
-    if (connectDrag) endConnect();
+    abortConnect();
+    endBend(true);
     for (const el of [...bendEls,...arrowEls ?? []]) el.remove();
-    bendEls = []; arrowEls = null; arrowNode = null; bendDrag = null;
+    bendEls = []; arrowEls = null; arrowNode = null;
   }
   function clearBends(edge) {
     if (!edge?.getVertices().length) return;

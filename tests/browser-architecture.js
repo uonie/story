@@ -357,6 +357,7 @@ export async function smokeArchitecture({send,evaluate,poll,pointerClick,key,rel
     await checkArchitectureReadOnly({send,evaluate,poll});
     assert.deepEqual(await evaluate('window.__csp'),[],'no CSP violations in read-only view');
     await checkArchitectureColors({evaluate,poll});
+    await checkArchitectureConnectDrag({evaluate});
     console.log(`PASS Architecture: lazy X6, v1 migration with backup, WIKI links, editing keys, conflict copy, layout 390/768/1440, 2000 cells in ${elapsed}ms, zero CSP violations.`);
   } finally {
     await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:csp});
@@ -460,6 +461,186 @@ export async function checkArchitectureColors({evaluate}) {
   console.log('PASS Architecture colours: shared palette tabs, undo, None only for fill/stroke, custom hex kept, edge colour, palette defaults, keyboard.');
 }
 
+// Connect and bend drags: a dragged connector keeps the side it was pulled from; pointercancel rolls a drag back with no undo step left behind.
+export async function checkArchitectureConnectDrag({evaluate}) {
+  const result = await evaluate(`(async () => {
+    const {createArchitectureView} = await import('/src/architecture.js');
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;z-index:99;background:#fff;display:flex';
+    document.body.append(host);
+    const tick = (ms = 40) => new Promise(done=>setTimeout(done,ms));
+    let seq = 0;
+    const base = () => ({schema:2,id:'drag'+(++seq),rev:1,title:'Drag',meta:{grid:true,snap:true,gridSize:10,defaultRoute:'orthogonal',bg:'#ffffff'},
+      shapes:[{id:'a',kind:'rect',x:40,y:40,w:120,h:60,text:'A'},{id:'b',kind:'rect',x:360,y:40,w:120,h:60,text:'B'}],edges:[]});
+    let docs = [base()], view = null, graph = null;
+    const mount = async () => {
+      view?.destroy();
+      view = createArchitectureView({host,getDiagrams:()=>docs,getWikiPages:()=>[],onChange:list=>{ docs = list; return true; },onOpenLink:()=>true,scope:'local'});
+      const editor = await view.ready;
+      for (let i = 0; !editor.graph && i < 100; i++) await tick(50);
+      graph = editor.graph; await tick(150);
+    };
+    const reset = async () => { docs = [base()]; await mount(); };
+    const node = id => graph.getCellById(id);
+    const select = async cell => { graph.cleanSelection(); graph.select(cell); await tick(); };
+    const centre = el => { const r = el.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2}; };
+    const at = (x,y) => graph.localToClient(x,y);
+    const fire = (target,type,p,id = 7) => target.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:'touch',isPrimary:true,button:0,buttons:type==='pointerup'||type==='pointercancel'?0:1,clientX:p.x,clientY:p.y,bubbles:true,cancelable:true}));
+    const arrow = side => host.querySelector('.arch-conn-arrow.arch-conn-'+side);
+    const arrowsShown = () => [...host.querySelectorAll('.arch-conn-arrow')].filter(el=>!el.hidden).length;
+    const highlights = () => host.querySelectorAll('.x6-highlight-stroke').length;
+    const side = edge => edge?.getSource()?.anchor?.name === 'archSide' ? edge.getSource().anchor.args.side : null;
+    const newEdges = before => graph.getEdges().filter(edge => !before.includes(edge.id));
+    const ids = () => graph.getEdges().map(edge => edge.id);
+    const srcPoint = edge => { const v = graph.findViewByCell(edge); return v?.sourcePoint ? [Math.round(v.sourcePoint.x),Math.round(v.sourcePoint.y)] : null; };
+    const drag = async (from,points,end = 'pointerup') => {
+      const start = centre(from); fire(from,'pointerdown',start); await tick(10);
+      for (const p of points) { fire(document.body,'pointermove',p); await tick(10); }
+      fire(document.body,end,points.at(-1) ?? start); await tick();
+    };
+    const out = {};
+
+    // 1. Drag from the right arrow onto another shape.
+    await reset();
+    await select(node('a'));
+    let before = ids(), mid = at(260,70), onB = at(420,70);
+    await drag(arrow('r'),[mid,onB]);
+    let edge = newEdges(before)[0];
+    out.dropped = [newEdges(before).length,edge?.getTargetCellId(),side(edge),srcPoint(edge)?.[0],host.querySelector('.arch-props select[data-p=srcSide]')?.value,
+      host.querySelector('.arch-props select[data-p=tgtSide]')?.value,graph.getUndoStackSize()];
+    graph.undo(); await tick();
+    out.undo = [graph.getEdges().length,graph.canRedo()];
+    graph.redo(); await tick();
+    edge = graph.getEdges()[0];
+    out.redo = [graph.getEdges().length,side(edge),srcPoint(edge)?.[0]];
+    // Auto would pick the bottom side once B sits below A; the pinned right side stays.
+    node('b').position(40,260); await tick(200);
+    out.moved = [side(edge),srcPoint(edge)];
+    await select(edge);
+    out.panel = [host.querySelector('.arch-props select[data-p=srcSide]')?.value,host.querySelector('.arch-props select[data-p=srcSide] option:checked')?.textContent];
+    await view.flush(); await tick(200);
+    out.saved = docs[0].edges.map(e => [e.src,e.tgt]);
+    await mount();
+    edge = graph.getEdges()[0];
+    out.reloaded = [side(edge),srcPoint(edge)];
+    await select(edge);
+    const pick = host.querySelector('.arch-props select[data-p=srcSide]');
+    pick.value = ''; pick.dispatchEvent(new Event('change',{bubbles:true})); await tick(200);
+    out.auto = [side(graph.getEdges()[0]),srcPoint(graph.getEdges()[0])];
+
+    // 2. Drag into empty space: a clone is created there and the side is kept.
+    await reset();
+    await select(node('a'));
+    before = ids();
+    const shapes = graph.getNodes().length;
+    await drag(arrow('b'),[at(100,200),at(100,320)]);
+    edge = newEdges(before)[0];
+    out.empty = [graph.getNodes().length-shapes,newEdges(before).length,side(edge),srcPoint(edge),!!edge && !['a','b'].includes(edge.getTargetCellId())];
+    graph.undo(); await tick();
+    out.emptyUndo = [graph.getNodes().length,graph.getEdges().length];
+
+    // 3. A plain click on an arrow still connects with an automatic side.
+    await reset();
+    await select(node('a'));
+    before = ids();
+    await drag(arrow('r'),[]);
+    edge = newEdges(before)[0];
+    out.click = [newEdges(before).length,side(edge),edge?.getSource()?.cell];
+
+    // 4. pointercancel during a connect drag leaves nothing behind.
+    await reset();
+    await select(node('a'));
+    let stack = graph.getUndoStackSize(), shown = arrowsShown();
+    const ra = arrow('r'), rp = centre(ra);
+    fire(ra,'pointerdown',rp); await tick(10);
+    fire(document.body,'pointermove',mid); await tick(10);
+    fire(document.body,'pointermove',onB); await tick();
+    const during = [graph.getEdges().length,highlights(),arrowsShown()];
+    fire(document.body,'pointercancel',onB,99); await tick();
+    const otherPointer = graph.getEdges().length;
+    fire(document.body,'pointercancel',onB); await tick();
+    out.cancel = {during,otherPointer,after:[graph.getEdges().length,highlights(),arrowsShown()===shown,graph.getUndoStackSize()-stack,graph.canRedo(),graph.isSelected(node('a'))]};
+    // Later moves and releases from the cancelled pointer do nothing.
+    fire(document.body,'pointermove',onB); fire(document.body,'pointerup',onB); await tick();
+    out.cancel.stray = graph.getEdges().length;
+    // A later edit is its own undo step, not merged into a leftover batch.
+    node('a').position(60,40); await tick();
+    graph.undo(); await tick();
+    out.cancel.edit = [node('a').position().x,graph.getUndoStackSize()-stack];
+    await select(node('a'));
+    // Esc takes the same path.
+    stack = graph.getUndoStackSize();
+    fire(arrow('r'),'pointerdown',rp); await tick(10);
+    fire(document.body,'pointermove',onB); await tick();
+    document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})); await tick();
+    out.esc = [graph.getEdges().length,highlights(),graph.getUndoStackSize()-stack,graph.canRedo()];
+    // The next drag connects normally as one undo step.
+    await select(node('a'));
+    await drag(arrow('r'),[mid,onB]);
+    out.next = [graph.getEdges().length,side(graph.getEdges()[0]),graph.getUndoStackSize()-stack];
+    graph.undo(); await tick();
+    out.next.push(graph.getEdges().length);
+
+    // 5. pointercancel during a bend drag withdraws the bend and restores the handles.
+    docs = [{...base(),edges:[{id:'e1',src:{id:'a'},tgt:{id:'b'},route:'orthogonal',points:[]}]}];
+    await mount();
+    edge = node('e1');
+    await select(edge);
+    stack = graph.getUndoStackSize();
+    const handles = () => [...host.querySelectorAll('.arch-bend-add')].filter(el=>!el.hidden);
+    out.bend = {handles:handles().length};
+    let handle = handles()[0], hp = centre(handle);
+    fire(handle,'pointerdown',hp); await tick(10);
+    fire(document.body,'pointermove',{x:hp.x,y:hp.y+40}); await tick(10);
+    fire(document.body,'pointermove',{x:hp.x,y:hp.y+60}); await tick();
+    out.bend.during = [edge.getVertices().length,handles().length];
+    fire(document.body,'pointercancel',{x:hp.x,y:hp.y+60}); await tick();
+    out.bend.after = [edge.getVertices().length,handles().length,graph.getUndoStackSize()-stack,graph.canRedo()];
+    fire(document.body,'pointermove',{x:hp.x,y:hp.y+80}); fire(document.body,'pointerup',{x:hp.x,y:hp.y+80}); await tick();
+    out.bend.stray = edge.getVertices().length;
+    handle = handles()[0]; hp = centre(handle);
+    await drag(handle,[{x:hp.x,y:hp.y+40},{x:hp.x,y:hp.y+60}]);
+    out.bend.next = [edge.getVertices().length,graph.getUndoStackSize()-stack];
+    graph.undo(); await tick();
+    out.bend.next.push(edge.getVertices().length,handles().length > 0);
+
+    view.destroy(); host.remove();
+    return out;
+  })()`);
+  const near = (value,expected) => Math.abs(value-expected) <= 3;
+  assert.deepEqual(result.dropped.slice(0,3),[1,'b','r'],'a connector dragged from the right arrow onto B starts on the right side');
+  assert.ok(near(result.dropped[3],160),'the start point sits on the right edge of A');
+  assert.deepEqual(result.dropped.slice(4,6),['r',''],'the panel shows the pinned start side and an automatic end');
+  assert.deepEqual(result.undo,[0,true],'one undo removes the dragged connector');
+  assert.deepEqual(result.redo.slice(0,2),[1,'r'],'one redo restores it with its side');
+  assert.ok(near(result.redo[2],160),'the redone start point is on the right edge');
+  assert.equal(result.moved[0],'r','moving the target keeps the start side');
+  assert.ok(near(result.moved[1][0],160),'the start point stays on the right edge when auto would pick the bottom');
+  assert.deepEqual(result.panel,['r',messages['architecture.side.r'].zh],'the panel shows Right');
+  assert.deepEqual(result.saved,[[{id:'a',side:'r'},{id:'b'}]],'the saved connector stores the start side only');
+  assert.equal(result.reloaded[0],'r','the side survives a reload');
+  assert.ok(near(result.reloaded[1][0],160),'the reloaded start point is on the right edge');
+  assert.equal(result.auto[0],null,'the panel can switch the start back to Auto');
+  assert.ok(!near(result.auto[1][0],160),'Auto then follows the target below');
+  assert.deepEqual(result.empty.slice(0,3),[1,1,'b'],'dragging into empty space clones the shape and keeps the side');
+  assert.ok(near(result.empty[3][1],100),'the start point sits on the bottom edge of A');
+  assert.equal(result.empty[4],true,'the connector ends on the new clone');
+  assert.deepEqual(result.emptyUndo,[2,0],'one undo removes clone and connector');
+  assert.deepEqual(result.click,[1,null,'a'],'a plain click on an arrow still connects automatically');
+  assert.deepEqual(result.cancel.during.slice(0,2),[1,1],'the drag shows a pending connector and a drop highlight');
+  assert.equal(result.cancel.otherPointer,1,'pointercancel from another pointer is ignored');
+  assert.deepEqual(result.cancel.after,[0,0,true,0,false,true],'pointercancel removes the connector and highlight, restores arrows and leaves no undo or redo step');
+  assert.equal(result.cancel.stray,0,'events after the cancel do nothing');
+  assert.deepEqual(result.cancel.edit,[40,0],'the next edit is its own undo step');
+  assert.deepEqual(result.esc,[0,0,0,false],'Esc rolls back the same way');
+  assert.deepEqual(result.next,[1,'r',1,0],'a later drag connects normally as one undo step');
+  assert.ok(result.bend.handles > 0,'a selected connector shows bend handles');
+  assert.deepEqual(result.bend.during,[1,0],'dragging a handle inserts a bend');
+  assert.deepEqual(result.bend.after,[0,result.bend.handles,0,false],'pointercancel withdraws the bend, restores the handles and leaves no undo or redo step');
+  assert.equal(result.bend.stray,0,'events after the cancel do nothing');
+  assert.deepEqual(result.bend.next,[1,1,0,true],'a later bend drag adds one undoable bend');
+  console.log('PASS Architecture drags: dragged connectors keep their start side through undo, redo and reload; click-connect stays automatic; pointercancel and Esc roll back cleanly.');
+}
 // Page tabs: horizontal overflow with edge fades, wheel scrolling, active tab kept visible, inline rename, compact mobile toolbar.
 async function checkPageTabs({send,evaluate,poll,wait,reload,openArch,openPage,diagrams}) {
   const pages = await evaluate(`import('/src/architecture-model.js').then(m=>Array.from({length:12},(_,i)=>{const d=m.generateArchitectureDoc(10,'Page '+(i+1)+' long service topology name');d.id='p'+(i+1);return d;}))`);
@@ -647,6 +828,7 @@ async function runLocal() {
     await poll(() => evaluate("document.readyState==='complete' && !!document.querySelector('.main-tabs')"));
     await checkArchitectureReadOnly({send,evaluate,poll});
     await checkArchitectureColors({evaluate,poll});
+    await checkArchitectureConnectDrag({evaluate});
     assert.deepEqual(errors,[]);
   } finally {
     socket?.close(); child.kill(); server.close();
