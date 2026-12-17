@@ -93,9 +93,22 @@ function endInfo(edge,node,end) {
   const side = terminalSide(terminal) || (near ? facingSide(box,near) : 'r');
   return {side,key:near ? (side === 't' || side === 'b' ? near.x+near.width/2 : near.y+near.height/2) : 0};
 }
+// Area a connector must keep clear of: the bbox, plus the caption under shapes labelled below (actor, Cloud tiles).
+function routeBox(node) {
+  const box = node.getBBox(), d = def(node.getData()?.kind), text = node.attr('label/text');
+  if (!(d.tile || d.lbl === 'below') || typeof text !== 'string' || !text) return {x:box.x,y:box.y,width:box.width,height:box.height};
+  const fs = Number(node.attr('label/fontSize')) || 12;
+  return {x:box.x,y:box.y,width:box.width,height:box.height+6+text.split('\n').length*fs*1.2+4};
+}
+// Side of `box` closest to point `p` (pixel distance to each side segment; ties resolve t, r, b, l).
+function nearestSide(box,p) {
+  const cx = Math.min(Math.max(p.x,box.x),box.x+box.width), cy = Math.min(Math.max(p.y,box.y),box.y+box.height);
+  const d = {t:Math.hypot(p.x-cx,p.y-box.y),r:Math.hypot(p.x-box.x-box.width,p.y-cy),b:Math.hypot(p.x-cx,p.y-box.y-box.height),l:Math.hypot(p.x-box.x,p.y-cy)};
+  return SIDES.reduce((best,side) => d[side] < d[best]-1e-6 ? side : best,'t');
+}
 // Several edges on one side are spread evenly (sorted by where they head, so they never cross); a single edge is centred.
 function sideAnchor(edge,node,end,model) {
-  const box = node.getBBox(), own = endInfo(edge,node,end), mates = [];
+  const own = endInfo(edge,node,end), box = own.side === 'b' ? routeBox(node) : node.getBBox(), mates = [];
   for (const other of model?.getConnectedEdges(node) ?? [edge]) {
     for (const otherEnd of ['source','target']) {
       if ((otherEnd === 'source' ? other.getSourceCellId() : other.getTargetCellId()) !== node.id) continue;
@@ -111,17 +124,65 @@ function sideAnchor(edge,node,end,model) {
 }
 const NORMAL = {t:[0,-1],r:[1,0],b:[0,1],l:[-1,0]};
 const STUB = 18;
+// Does segment p-q pass through the interior of box (Liang-Barsky clip, ignoring touches)?
+function segHits(p,q,box) {
+  const e = .5, x1 = box.x+e, y1 = box.y+e, x2 = box.x+box.width-e, y2 = box.y+box.height-e;
+  if (x2 <= x1 || y2 <= y1) return false;
+  const dx = q.x-p.x, dy = q.y-p.y;
+  let t0 = 0, t1 = 1;
+  for (const [pp,qq] of [[-dx,p.x-x1],[dx,x2-p.x],[-dy,p.y-y1],[dy,y2-p.y]]) {
+    if (Math.abs(pp) < 1e-9) { if (qq <= 0) return false; continue; }
+    const r = qq/pp;
+    if (pp < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return (t1-t0)*Math.hypot(dx,dy) > .5;
+}
+const inside = (p,box) => p.x > box.x+.5 && p.x < box.x+box.width-.5 && p.y > box.y+.5 && p.y < box.y+box.height-.5;
+const grow = (box,d) => ({x:box.x-d,y:box.y-d,width:box.width+2*d,height:box.height+2*d});
+const DIRS = [[1,0],[0,1],[-1,0],[0,-1]], DIR_OF = {r:0,b:1,l:2,t:3}, TURN = 20, PAD = 12, MAX_OBSTACLES = 30;
+// Shortest orthogonal path a->b on a sparse grid around boxes; dir0 is the heading at a, ban the heading not allowed on arrival.
+function gridPath(a,b,dir0,ban,boxes) {
+  const uniq = values => [...values].sort((m,n) => m-n).filter((v,i,arr) => !i || v-arr[i-1] > .5);
+  let xs = uniq([a.x,b.x,...boxes.flatMap(box => [box.x,box.x+box.width])]), ys = uniq([a.y,b.y,...boxes.flatMap(box => [box.y,box.y+box.height])]);
+  xs = uniq([...xs,...xs.slice(1).map((v,i) => (v+xs[i])/2)]); ys = uniq([...ys,...ys.slice(1).map((v,i) => (v+ys[i])/2)]);
+  const ix = v => xs.findIndex(x => Math.abs(x-v) <= .5), iy = v => ys.findIndex(y => Math.abs(y-v) <= .5);
+  const nx = xs.length, ny = ys.length, si = ix(a.x), sj = iy(a.y), gi = ix(b.x), gj = iy(b.y);
+  if (si < 0 || sj < 0 || gi < 0 || gj < 0) return null;
+  const blocked = (i,j,k,l) => boxes.some(box => segHits({x:xs[i],y:ys[j]},{x:xs[k],y:ys[l]},box));
+  const best = new Map(), prev = new Map(), heap = [];
+  const push = node => { heap.push(node); let i = heap.length-1; while (i) { const up = (i-1)>>1; if (heap[up][0] <= heap[i][0]) break; [heap[up],heap[i]] = [heap[i],heap[up]]; i = up; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2*i+1, r = l+1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m],heap[i]] = [heap[i],heap[m]]; i = m; } } return top; };
+  const h = (i,j) => Math.abs(xs[i]-b.x)+Math.abs(ys[j]-b.y), key = (i,j,d) => (j*nx+i)*5+d;
+  const d0 = dir0 ?? 4, k0 = key(si,sj,d0);
+  best.set(k0,0); push([h(si,sj),0,si,sj,d0]);
+  for (let guard = 0; heap.length && guard < 40000; guard++) {
+    const [,g,i,j,d] = pop(), k = key(i,j,d);
+    if (g > best.get(k)) continue;
+    if (i === gi && j === gj && d !== ban) {
+      const out = [];
+      for (let at = k; at !== undefined; at = prev.get(at)) { const c = Math.floor(at/5); out.push({x:xs[c%nx],y:ys[Math.floor(c/nx)]}); }
+      return out.reverse();
+    }
+    DIRS.forEach(([dx,dy],nd) => {
+      if (d !== 4 && nd === (d+2)%4) return;
+      const ni = i+dx, nj = j+dy;
+      if (ni < 0 || nj < 0 || ni >= nx || nj >= ny || blocked(i,j,ni,nj)) return;
+      const ng = g+Math.abs(xs[ni]-xs[i])+Math.abs(ys[nj]-ys[j])+(d !== 4 && nd !== d ? TURN : 0), nk = key(ni,nj,nd);
+      if (best.has(nk) && best.get(nk) <= ng) return;
+      best.set(nk,ng); prev.set(nk,k); push([ng+h(ni,nj),ng,ni,nj,nd]);
+    });
+  }
+  return null;
+}
+const nodeCell = cell => cell && cell.isNode?.() ? cell : null;
 // Orthogonal route that leaves and enters perpendicular to the chosen sides, through any user bends.
+// It never cuts through its own end shapes and, on smaller diagrams, detours around other shapes.
 function archOrth(vertices,args,view) {
-  const edge = view.cell, src = edge.getSourceCell(), tgt = edge.getTargetCell();
+  const edge = view.cell, src = nodeCell(edge.getSourceCell()), tgt = nodeCell(edge.getTargetCell());
   const sa = view.sourceAnchor, ta = view.targetAnchor;
   if (!sa || !ta) return vertices;
-  const sideAt = (cell,p) => {
-    if (!cell) return null;
-    const b = cell.getBBox(), d = {t:Math.abs(p.y-b.y),b:Math.abs(p.y-b.y-b.height),l:Math.abs(p.x-b.x),r:Math.abs(p.x-b.x-b.width)};
-    return Object.entries(d).sort((x,y) => x[1]-y[1])[0][0];
-  };
-  const ss = sideAt(src,sa), ts = sideAt(tgt,ta);
+  const sBox = src ? routeBox(src) : null, tBox = tgt ? routeBox(tgt) : null;
+  const ss = sBox ? nearestSide(sBox,sa) : null, ts = tBox ? nearestSide(tBox,ta) : null;
   const stub = (p,side) => side ? {x:p.x+NORMAL[side][0]*STUB,y:p.y+NORMAL[side][1]*STUB} : {x:p.x,y:p.y};
   const s1 = stub(sa,ss), t1 = stub(ta,ts), pts = [s1];
   let horizontal = ss ? ss === 'l' || ss === 'r' : Math.abs(t1.x-s1.x) >= Math.abs(t1.y-s1.y);
@@ -139,14 +200,67 @@ function archOrth(vertices,args,view) {
     else { pts.push(horizontal ? {x:q.x,y:p.y} : {x:p.x,y:q.y}); horizontal = !horizontal; }
     pts.push(q);
   });
-  const all = [sa,...pts,ta], out = [];
+  const route = avoid(view,pts,[s1,...stops],ss,ts,sBox,tBox,src,tgt) || pts;
+  const all = [sa,...route,ta], out = [];
   for (let i = 1; i < all.length-1; i++) {
     const a = out.length ? out[out.length-1] : all[0], b = all[i], c = all[i+1];
     if (Math.abs(a.x-b.x) < .5 && Math.abs(a.y-b.y) < .5) continue;
-    if ((Math.abs(a.x-b.x) < .5 && Math.abs(b.x-c.x) < .5) || (Math.abs(a.y-b.y) < .5 && Math.abs(b.y-c.y) < .5)) continue;
+    if (Math.abs(a.x-b.x) < .5 && Math.abs(b.x-c.x) < .5 && (b.y-a.y)*(c.y-b.y) >= 0) continue;
+    if (Math.abs(a.y-b.y) < .5 && Math.abs(b.y-c.y) < .5 && (b.x-a.x)*(c.x-b.x) >= 0) continue;
     out.push(b);
   }
   return out;
+}
+// Replace the direct route when it crosses an end shape (or, below VIRTUAL_AT cells, another shape); null keeps it.
+function avoid(view,pts,stops,ss,ts,sBox,tBox,src,tgt) {
+  const ends = [];
+  for (const box of [sBox,tBox]) {
+    if (!box) continue;
+    if (stops.some(p => inside(p,box))) return null;
+    ends.push(stops.some(p => inside(p,grow(box,PAD))) ? box : grow(box,PAD));
+  }
+  const others = [], graph = view.graph;
+  if (graph && !graph.archBig) {
+    const xs = stops.map(p => p.x), ys = stops.map(p => p.y), m = 120;
+    const area = {x:Math.min(...xs)-m,y:Math.min(...ys)-m,width:Math.max(...xs)-Math.min(...xs)+2*m,height:Math.max(...ys)-Math.min(...ys)+2*m};
+    for (const node of graph.getNodesInArea(area)) {
+      if (others.length >= MAX_OBSTACLES) break;
+      if (node === src || node === tgt || [src,tgt].some(end => end && (end.isDescendantOf?.(node) || node.isDescendantOf?.(end)))) continue;
+      const box = grow(routeBox(node),PAD);
+      if (!stops.some(p => inside(p,box))) others.push(box);
+    }
+  }
+  const clean = boxes => pts.every((p,i) => !i || !boxes.some(box => segHits(pts[i-1],p,box)));
+  if (clean([...ends,...others])) return null;
+  const solve = boxes => {
+    const path = [stops[0]];
+    let dir = ss ? DIR_OF[ss] : null;
+    for (let i = 1; i < stops.length; i++) {
+      const last = i === stops.length-1, leg = gridPath(stops[i-1],stops[i],dir,last && ts ? DIR_OF[ts] : -1,boxes);
+      if (!leg) return null;
+      path.push(...leg.slice(1));
+      dir = null;
+    }
+    return path;
+  };
+  return (others.length && solve([...ends,...others])) || (!clean(ends) && solve(ends)) || null;
+}
+// Walk inward from a side anchor along the side normal to the body's visible outline (fill or stroke).
+function outlinePoint(nodeView,anchor,side) {
+  const el = nodeView.container?.querySelector('path'), svg = el?.ownerSVGElement;
+  if (!svg || typeof el.isPointInFill !== 'function') return null;
+  const pos = nodeView.cell.getPosition(), size = nodeView.cell.getSize(), [nx,ny] = NORMAL[side], pt = svg.createSVGPoint();
+  const depth = nx ? size.width : size.height;
+  const hit = k => { pt.x = anchor.x-nx*k-pos.x; pt.y = anchor.y-ny*k-pos.y; return el.isPointInFill(pt) || el.isPointInStroke(pt); };
+  let k = 0;
+  try {
+    while (k <= depth && !hit(k)) k += 2;
+    if (k > depth) return null;
+    let lo = Math.max(0,k-2), hi = k;
+    if (lo === hi) return {x:anchor.x,y:anchor.y};
+    while (hi-lo > .25) { const mid = (lo+hi)/2; if (hit(mid)) hi = mid; else lo = mid; }
+    return {x:anchor.x-nx*hi,y:anchor.y-ny*hi};
+  } catch { return null; }
 }
 let routingRegistered = false;
 function registerRouting(Graph) {
@@ -160,6 +274,20 @@ function registerRouting(Graph) {
       return out;
     },true);
     Graph.registerRouter('archOrth',archOrth,true);
+    const builtin = Graph.unregisterConnectionPoint('boundary');
+    Graph.registerConnectionPoint('boundary',builtin,true);
+    // The visible outline on the anchor's side; below a caption (actor, Cloud tiles) the anchor itself, so arrows never cover text.
+    Graph.registerConnectionPoint('archBoundary',function(line,nodeView,magnet,args,type) {
+      const node = nodeView.cell, anchor = line.end;
+      if (!node?.isNode?.()) return anchor;
+      const box = routeBox(node), side = nearestSide(box,anchor), d = def(node.getData()?.kind);
+      if (side === 'b' && box.height > node.getBBox().height+.5 && (d.tile || d.lbl === 'below')) return anchor;
+      const at = box[{t:'y',b:'y',l:'x',r:'x'}[side]]+(side === 'r' ? box.width : side === 'b' ? box.height : 0);
+      if (Math.abs((side === 't' || side === 'b' ? anchor.y : anchor.x)-at) > 1) return builtin.call(this,line,nodeView,magnet,{sticky:true,...args},type);
+      const p = outlinePoint(nodeView,anchor,side), out = anchor.clone();
+      if (p) { out.x = p.x; out.y = p.y; }
+      return out;
+    },true);
   } catch { /* already registered */ }
 }
 
@@ -366,7 +494,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
       scaling:{min:.05,max:4},
       interacting:readOnly ? false : {nodeMovable:true,edgeMovable:false,edgeLabelMovable:false,vertexMovable:true,vertexAddable:true,vertexDeletable:true},
       connecting:{router:{name:'archOrth'},connector:{name:'rounded',args:{radius:6}},anchor:{name:'archSide'},
-        connectionPoint:{name:'boundary',args:{sticky:true,extrapolate:true}},
+        connectionPoint:{name:'archBoundary'},
         allowBlank:false,allowLoop:false,allowEdge:false,allowMulti:true,highlight:true,snap:{radius:24},
         createEdge:() => graph.createEdge({shape:'edge',zIndex:EDGE_Z,attrs:edgeAttrs(),router:{name:'archOrth'},connector:{name:'rounded',args:{radius:6}}}),
         validateConnection:({sourceCell,targetCell}) => !!targetCell && targetCell.isNode() && sourceCell !== targetCell},
@@ -374,6 +502,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
         RANK(child.getData()?.kind) > RANK(parent.getData()?.kind)},
       highlighting:{embedding:{name:'stroke',args:{attrs:{stroke:ACC,strokeWidth:2}}},magnetAdsorbed:{name:'stroke',args:{attrs:{stroke:ACC,strokeWidth:2}}}}
     });
+    graph.archBig = big;
     if (!readOnly) {
       graph.use(new Selection({enabled:true,multiple:true,rubberband:!MOBILE,movable:true,showNodeSelectionBox:true,pointerEvents:'none'}));
       graph.use(new Transform({resizing:{enabled:true,minWidth:16,minHeight:8},rotating:false}));
@@ -456,15 +585,33 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
       if (options?.geom) return;
       node.setAttrs(geomAttrs(nodeShape(node)),{geom:true});
     });
-    graph.on('edge:connected',({edge,isNew,type,previousCell}) => {
+    // Dragging an arrowhead over a shape pins that end to the side nearest the pointer, so the preview is the result.
+    graph.on('edge:mousemove',({e,edge,view,x,y}) => {
+      const data = view?.getEventData?.(e);
+      if (data?.action !== 'drag-arrowhead') return;
+      const type = data.terminalType, p = e?.clientX != null ? graph.clientToLocal(e.clientX,e.clientY) : {x,y};
+      // X6 only snaps within a radius of a shape's centre; any shape under the pointer counts, innermost first.
+      const other = edge.getTerminalCell(type === 'source' ? 'target' : 'source');
+      const snapped = edge.getTerminalCell(type), node = dropTarget(p,other) ?? (snapped?.isNode?.() ? snapped : null);
+      if (!node) return;
+      const nodeView = graph.findViewByCell(node);
+      if (nodeView && data.closestView !== nodeView) {
+        data.closestView?.unhighlight(data.closestMagnet,{type:'magnetAdsorbed'});
+        data.closestView = nodeView; data.closestMagnet = nodeView.container;
+        nodeView.highlight(nodeView.container,{type:'magnetAdsorbed'});
+      }
+      const side = nearestSide(routeBox(node),p), end = edge.getTerminal(type);
+      if (end.cell !== node.id || terminalSide(end) !== side) edge.setTerminal(type,{cell:node.id,anchor:{name:'archSide',args:{side}}},{ui:true});
+    });
+    graph.on('edge:connected',({edge}) => {
       const source = edge.getSourceCellId(), target = edge.getTargetCellId();
       if (!source || !target) return;
-      // A reconnected end loses any side pinned to the node it left; the untouched end keeps its side.
-      const keep = (end,which) => {
-        const side = terminalSide(end), moved = !isNew && type === which && previousCell && previousCell.id !== end.cell;
-        return side && !moved ? {cell:end.cell,anchor:{name:'archSide',args:{side}}} : {cell:end.cell};
+      // Both ends keep their side: a dragged arrowhead was pinned to the side nearest the pointer while it moved.
+      const keep = end => {
+        const side = terminalSide(end);
+        return side ? {cell:end.cell,anchor:{name:'archSide',args:{side}}} : {cell:end.cell};
       };
-      edge.setSource(keep(edge.getSource(),'source'),{noHist:true}); edge.setTarget(keep(edge.getTarget(),'target'),{noHist:true});
+      edge.setSource(keep(edge.getSource()),{noHist:true}); edge.setTarget(keep(edge.getTarget()),{noHist:true});
       if (graph.isSelected(edge)) addEdgeTools(edge);
     });
     graph.on('node:mouseenter',({node}) => showConnectArrows(node));
@@ -1100,7 +1247,8 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     }
     const target = dropTarget(p,connectDrag.node);
     highlightDrop(target);
-    connectDrag.edge.setTarget(target ? {cell:target.id} : {x:p.x,y:p.y});
+    // The end attaches to the side of the target nearest the pointer, the same side it keeps after release.
+    connectDrag.edge.setTarget(target ? {cell:target.id,anchor:{name:'archSide',args:{side:nearestSide(routeBox(target),p)}}} : {x:p.x,y:p.y});
   }
   function connectKey(event) {
     if (event.key !== 'Escape' || !connectDrag) return;
@@ -1152,7 +1300,8 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     const source = {cell:node.id,anchor:{name:'archSide',args:{side}}};
     if (hover) {
       edge.setSource(source);
-      edge.setTarget({cell:hover.id});
+      const p = graph.clientToLocal(event.clientX,event.clientY);
+      edge.setTarget({cell:hover.id,anchor:{name:'archSide',args:{side:nearestSide(routeBox(hover),p)}}});
     } else {
       const p = graph.clientToLocal(event.clientX,event.clientY), clone = cloneBeside(node,side,p);
       if (clone) { edge.setSource(source); edge.setTarget({cell:clone.id}); } else edge.remove();

@@ -358,6 +358,7 @@ export async function smokeArchitecture({send,evaluate,poll,pointerClick,key,rel
     assert.deepEqual(await evaluate('window.__csp'),[],'no CSP violations in read-only view');
     await checkArchitectureColors({evaluate,poll});
     await checkArchitectureConnectDrag({evaluate});
+    await checkArchitectureRouting({evaluate});
     console.log(`PASS Architecture: lazy X6, v1 migration with backup, WIKI links, editing keys, conflict copy, layout 390/768/1440, 2000 cells in ${elapsed}ms, zero CSP violations.`);
   } finally {
     await send('Page.removeScriptToEvaluateOnNewDocument',{identifier:csp});
@@ -503,7 +504,7 @@ export async function checkArchitectureConnectDrag({evaluate}) {
     // 1. Drag from the right arrow onto another shape.
     await reset();
     await select(node('a'));
-    let before = ids(), mid = at(260,70), onB = at(420,70);
+    let before = ids(), mid = at(260,70), onB = at(370,70);
     await drag(arrow('r'),[mid,onB]);
     let edge = newEdges(before)[0];
     out.dropped = [newEdges(before).length,edge?.getTargetCellId(),side(edge),srcPoint(edge)?.[0],host.querySelector('.arch-props select[data-p=srcSide]')?.value,
@@ -610,14 +611,14 @@ export async function checkArchitectureConnectDrag({evaluate}) {
   const near = (value,expected) => Math.abs(value-expected) <= 3;
   assert.deepEqual(result.dropped.slice(0,3),[1,'b','r'],'a connector dragged from the right arrow onto B starts on the right side');
   assert.ok(near(result.dropped[3],160),'the start point sits on the right edge of A');
-  assert.deepEqual(result.dropped.slice(4,6),['r',''],'the panel shows the pinned start side and an automatic end');
+  assert.deepEqual(result.dropped.slice(4,6),['r','l'],'the panel shows the pinned start side and the end side nearest the drop');
   assert.deepEqual(result.undo,[0,true],'one undo removes the dragged connector');
   assert.deepEqual(result.redo.slice(0,2),[1,'r'],'one redo restores it with its side');
   assert.ok(near(result.redo[2],160),'the redone start point is on the right edge');
   assert.equal(result.moved[0],'r','moving the target keeps the start side');
   assert.ok(near(result.moved[1][0],160),'the start point stays on the right edge when auto would pick the bottom');
   assert.deepEqual(result.panel,['r',messages['architecture.side.r'].zh],'the panel shows Right');
-  assert.deepEqual(result.saved,[[{id:'a',side:'r'},{id:'b'}]],'the saved connector stores the start side only');
+  assert.deepEqual(result.saved,[[{id:'a',side:'r'},{id:'b',side:'l'}]],'the saved connector stores both chosen sides');
   assert.equal(result.reloaded[0],'r','the side survives a reload');
   assert.ok(near(result.reloaded[1][0],160),'the reloaded start point is on the right edge');
   assert.equal(result.auto[0],null,'the panel can switch the start back to Auto');
@@ -641,6 +642,162 @@ export async function checkArchitectureConnectDrag({evaluate}) {
   assert.deepEqual(result.bend.next,[1,1,0,true],'a later bend drag adds one undoable bend');
   console.log('PASS Architecture drags: dragged connectors keep their start side through undo, redo and reload; click-connect stays automatic; pointercancel and Esc roll back cleanly.');
 }
+// Routing: connectors clear their own shapes and shapes in the way, tips sit on curved outlines, drops attach to the nearest side.
+export async function checkArchitectureRouting({evaluate}) {
+  const result = await evaluate(`(async () => {
+    const {createArchitectureView} = await import('/src/architecture.js');
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;z-index:99;background:#fff;display:flex';
+    document.body.append(host);
+    const tick = (ms = 40) => new Promise(done=>setTimeout(done,ms));
+    const meta = {grid:true,snap:true,gridSize:10,defaultRoute:'orthogonal',bg:'#ffffff'};
+    let seq = 0, docs = [], view = null, graph = null;
+    const mount = async () => {
+      view?.destroy();
+      view = createArchitectureView({host,getDiagrams:()=>docs,getWikiPages:()=>[],onChange:list=>{ docs = list; return true; },onOpenLink:()=>true,scope:'local'});
+      const editor = await view.ready;
+      for (let i = 0; !editor.graph && i < 100; i++) await tick(50);
+      graph = editor.graph; await tick(150);
+    };
+    const load = async (shapes,edges = []) => { docs = [{schema:2,id:'route'+(++seq),rev:1,title:'Route',meta,shapes,edges}]; await mount(); };
+    const node = id => graph.getCellById(id);
+    const select = async cell => { graph.cleanSelection(); graph.select(cell); await tick(); };
+    const centre = el => { const r = el.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2}; };
+    const at = (x,y) => graph.localToClient(x,y);
+    const fire = (target,type,p) => target.dispatchEvent(new PointerEvent(type,{pointerId:7,pointerType:'touch',isPrimary:true,button:0,buttons:type==='pointerup'?0:1,clientX:p.x,clientY:p.y,bubbles:true,cancelable:true}));
+    const mouse = (target,type,p) => target.dispatchEvent(new MouseEvent(type,{button:0,buttons:type==='mouseup'?0:1,clientX:p.x,clientY:p.y,bubbles:true,cancelable:true}));
+    // A real pointer dispatches to the element under it, which X6 inspects while dragging.
+    const glide = (type,p) => mouse(document.elementFromPoint(p.x,p.y) ?? document.body,type,p);
+    const side = (edge,end) => { const t = end === 'src' ? edge?.getSource() : edge?.getTarget(); return t?.anchor?.name === 'archSide' ? t.anchor.args.side : null; };
+    const pts = edge => { const v = graph.findViewByCell(edge); return [v.sourcePoint,...(v.routePoints || []),v.targetPoint].map(p => ({x:p.x,y:p.y})); };
+    // Samples each route segment and reports whether it enters the interior of the cell's box.
+    const enters = (edge,cell) => {
+      const b = cell.getBBox(), p = pts(edge);
+      for (let i = 1; i < p.length; i++) for (let k = 0; k <= 40; k++) {
+        const x = p[i-1].x+(p[i].x-p[i-1].x)*k/40, y = p[i-1].y+(p[i].y-p[i-1].y)*k/40;
+        if (x > b.x+1 && x < b.x+b.width-1 && y > b.y+1 && y < b.y+b.height-1) return true;
+      }
+      return false;
+    };
+    const onOutline = (cell,p) => {
+      const path = graph.findViewByCell(cell).container.querySelector('path'), b = cell.getBBox(), q = path.ownerSVGElement.createSVGPoint();
+      q.x = p.x-b.x; q.y = p.y-b.y; path.style.strokeWidth = '3';
+      const hit = path.isPointInStroke(q); path.style.strokeWidth = ''; return hit;
+    };
+    const out = {};
+
+    // 1. A pinned side that faces away from the other end routes around its own shape.
+    await load([{id:'c',kind:'cylinder',x:400,y:40,w:90,h:110,text:'C'},{id:'l',kind:'rect',x:40,y:60,w:140,h:70,text:'L'},
+      {id:'s',kind:'rect',x:40,y:300,w:140,h:70,text:'S'},{id:'t',kind:'rect',x:400,y:300,w:140,h:70,text:'T'}],
+      [{id:'e1',src:{id:'c',side:'r'},tgt:{id:'l'}},{id:'e2',src:{id:'s',side:'b'},tgt:{id:'t'}}]);
+    out.self = ['e1','e2'].map(id => { const e = node(id), p = pts(e); return [enters(e,e.getSourceCell()),enters(e,e.getTargetCell()),Math.round(p[0].x),Math.round(p[0].y)]; });
+    // Moving and resizing keeps the pinned side and the clearance.
+    node('t').position(40,460); node('s').resize(160,90); await tick(200);
+    out.moved = (() => { const e = node('e2'), p = pts(e); return [side(e,'src'),enters(e,node('s')),enters(e,node('t')),Math.round(p[0].y)]; })();
+
+    // 2. Arrow tips land on the visible outline of curved shapes and spread along the side.
+    await load([{id:'cy',kind:'cylinder',x:400,y:200,w:90,h:110,text:'C'},{id:'el',kind:'ellipse',x:700,y:200,w:130,h:80,text:'E'},
+      {id:'p1',kind:'rect',x:340,y:20,w:80,h:40,text:'1'},{id:'p2',kind:'rect',x:470,y:20,w:80,h:40,text:'2'},
+      {id:'q1',kind:'rect',x:520,y:120,w:80,h:40,text:'3'},{id:'q2',kind:'rect',x:520,y:330,w:80,h:40,text:'4'},
+      {id:'ac',kind:'actor',x:300,y:420,w:36,h:70,text:'Actor'},{id:'dn',kind:'rect',x:258,y:620,w:120,h:60,text:'D'}],
+      [{id:'t1',src:{id:'p1'},tgt:{id:'cy',side:'t'}},{id:'t2',src:{id:'p2'},tgt:{id:'cy',side:'t'}},
+       {id:'t3',src:{id:'q1'},tgt:{id:'el',side:'l'}},{id:'t4',src:{id:'q2'},tgt:{id:'el',side:'l'}},{id:'t5',src:{id:'ac'},tgt:{id:'dn'}}]);
+    out.tips = ['t1','t2','t3','t4'].map(id => { const e = node(id); return onOutline(e.getTargetCell(),pts(e).at(-1)); });
+    out.ellipseInset = ['t3','t4'].map(id => pts(node(id)).at(-1).x-700 > 2);
+    out.spread = [Math.abs(pts(node('t1')).at(-1).x-pts(node('t2')).at(-1).x),Math.abs(pts(node('t3')).at(-1).y-pts(node('t4')).at(-1).y)];
+    // A connector below an actor starts under its caption, centred.
+    out.caption = (() => { const p = pts(node('t5')), b = node('ac').getBBox(), label = graph.findViewByCell(node('ac')).container.querySelector('text').getBBox();
+      return [p[0].y >= b.y+label.y+label.height-1,Math.round(p[0].x-(b.x+b.width/2))]; })();
+
+    // 3. A shape in the way is routed around; the container holding both ends is not an obstacle; a manual bend is kept.
+    await load([{id:'grp',kind:'ct.rg',x:20,y:20,w:700,h:200,text:'G'},{id:'a',kind:'rect',x:40,y:80,w:120,h:60,text:'A',parent:'grp'},
+      {id:'o',kind:'rect',x:300,y:60,w:100,h:100,text:'O',parent:'grp'},{id:'b',kind:'rect',x:560,y:80,w:120,h:60,text:'B',parent:'grp'}],
+      [{id:'x',src:{id:'a'},tgt:{id:'b'}}]);
+    out.avoid = [enters(node('x'),node('o')),enters(node('x'),node('a')),enters(node('x'),node('b')),pts(node('x')).length > 2];
+    node('x').setVertices([{x:350,y:260}]); await tick(200);
+    out.bent = pts(node('x')).some(p => Math.abs(p.y-260) < 1);
+
+    // 4. Dropping a new connector on a shape attaches to the side nearest the pointer; the preview matches the result.
+    const drops = {t:[450,170],b:[450,290],l:[370,230],r:[530,230]};
+    out.drops = {};
+    for (const [want,[x,y]] of Object.entries(drops)) {
+      await load([{id:'s',kind:'rect',x:40,y:200,w:120,h:60,text:'S'},{id:'t',kind:'rect',x:360,y:160,w:180,h:140,text:'T'}]);
+      await select(node('s'));
+      const arrow = host.querySelector('.arch-conn-arrow.arch-conn-r');
+      fire(arrow,'pointerdown',centre(arrow)); await tick(10);
+      fire(document.body,'pointermove',at(260,230)); await tick(10);
+      fire(document.body,'pointermove',at(x,y)); await tick();
+      const pending = graph.getEdges()[0], preview = [side(pending,'tgt'),pts(pending).at(-1)];
+      fire(document.body,'pointerup',at(x,y)); await tick();
+      const edge = graph.getEdges()[0], tip = pts(edge).at(-1);
+      await select(edge);
+      out.drops[want] = [side(edge,'src'),preview[0],side(edge,'tgt'),Math.round(preview[1].x) === Math.round(tip.x) && Math.round(preview[1].y) === Math.round(tip.y),
+        host.querySelector('.arch-props select[data-p=tgtSide]')?.value];
+    }
+
+    // 5. Dragging an arrowhead onto a shape attaches to the nearest side as one undo step, through redo and reload.
+    await load([{id:'s',kind:'rect',x:40,y:200,w:120,h:60,text:'S'},{id:'t',kind:'rect',x:360,y:160,w:180,h:140,text:'T'}],[{id:'k',src:{id:'s'},tgt:{id:'t'}}]);
+    let edge = node('k');
+    await select(edge);
+    const stack = graph.getUndoStackSize();
+    const head = host.querySelector('.x6-edge-tool-target-arrowhead');
+    mouse(head,'mousedown',centre(head)); await tick(10);
+    glide('mousemove',at(420,250)); await tick(10);
+    glide('mousemove',at(450,290)); await tick();
+    const during = side(node('k'),'tgt');
+    glide('mouseup',at(450,290)); await tick(200);
+    edge = node('k');
+    out.reconnect = [during,side(edge,'tgt'),edge.getTargetCellId(),graph.getUndoStackSize()-stack,enters(edge,node('t'))];
+    await select(edge);
+    const tail = host.querySelector('.x6-edge-tool-source-arrowhead');
+    mouse(tail,'mousedown',centre(tail)); await tick(10);
+    glide('mousemove',at(100,215)); await tick();
+    glide('mouseup',at(100,215)); await tick(200);
+    edge = node('k');
+    out.reconnectSource = [side(edge,'src'),side(edge,'tgt')];
+    graph.undo(); await tick(); edge = node('k');
+    out.undo = [side(edge,'src'),side(edge,'tgt')];
+    graph.undo(); await tick(); edge = node('k');
+    out.undo.push(side(edge,'tgt'));
+    graph.redo(); await tick(); graph.redo(); await tick(); edge = node('k');
+    out.redo = [side(edge,'src'),side(edge,'tgt')];
+    await select(edge);
+    out.panel = [host.querySelector('.arch-props select[data-p=srcSide]')?.value,host.querySelector('.arch-props select[data-p=tgtSide]')?.value];
+    await view.flush(); await tick(200);
+    out.saved = docs[0].edges.map(e => [e.src,e.tgt]);
+    await mount(); edge = node('k');
+    out.reloaded = [side(edge,'src'),side(edge,'tgt')];
+    await select(edge);
+    const pick = host.querySelector('.arch-props select[data-p=tgtSide]');
+    pick.value = ''; pick.dispatchEvent(new Event('change',{bubbles:true})); await tick(200);
+    out.auto = side(node('k'),'tgt');
+
+    view.destroy(); host.remove();
+    return out;
+  })()`);
+  assert.deepEqual(result.self.map(r => r.slice(0,2)),[[false,false],[false,false]],'a pinned side facing away routes around both end shapes');
+  assert.ok(Math.abs(result.self[0][2]-490) <= 1,'the cylinder connector leaves its right side');
+  assert.ok(Math.abs(result.self[1][3]-370) <= 1,'the second connector leaves the bottom side');
+  assert.deepEqual(result.moved.slice(0,3),['b',false,false],'moving and resizing keeps the pinned side clear of both shapes');
+  assert.ok(Math.abs(result.moved[3]-390) <= 1,'the start follows the resized bottom side');
+  assert.deepEqual(result.tips,[true,true,true,true],'arrow tips land on the cylinder and ellipse outlines');
+  assert.deepEqual(result.ellipseInset,[true,true],'off-centre tips follow the ellipse curve rather than its box');
+  assert.ok(result.spread.every(gap => gap > 10),'two connectors on one side are spread apart');
+  assert.deepEqual(result.caption,[true,0],'a connector below an actor starts under its caption, centred');
+  assert.deepEqual(result.avoid,[false,false,false,true],'a shape in the way is routed around and the shared container is not an obstacle');
+  assert.equal(result.bent,true,'a manual bend is kept');
+  for (const want of ['t','b','l','r']) assert.deepEqual(result.drops[want],['r',want,want,true,want],`dropping near the ${want} side attaches there and the preview equals the result`);
+  assert.deepEqual(result.reconnect,['b','b','t',1,false],'dragging an arrowhead attaches to the nearest side as one undo step');
+  assert.deepEqual(result.reconnectSource,['t','b'],'the source arrowhead attaches to the nearest side too');
+  assert.deepEqual(result.undo,[null,'b',null],'undo restores each previous side');
+  assert.deepEqual(result.redo,['t','b'],'redo reapplies both sides');
+  assert.deepEqual(result.panel,['t','b'],'the panel shows both sides');
+  assert.deepEqual(result.saved,[[{id:'s',side:'t'},{id:'t',side:'b'}]],'both sides are saved');
+  assert.deepEqual(result.reloaded,['t','b'],'the sides survive a reload');
+  assert.equal(result.auto,null,'the panel can switch an end back to Auto');
+  console.log('PASS Architecture routing: connectors clear their own shapes and shapes in the way, tips sit on curved outlines, and drops or arrowhead drags attach to the nearest side through undo, redo and reload.');
+}
+
 // Page tabs: horizontal overflow with edge fades, wheel scrolling, active tab kept visible, inline rename, compact mobile toolbar.
 async function checkPageTabs({send,evaluate,poll,wait,reload,openArch,openPage,diagrams}) {
   const pages = await evaluate(`import('/src/architecture-model.js').then(m=>Array.from({length:12},(_,i)=>{const d=m.generateArchitectureDoc(10,'Page '+(i+1)+' long service topology name');d.id='p'+(i+1);return d;}))`);
@@ -829,6 +986,7 @@ async function runLocal() {
     await checkArchitectureReadOnly({send,evaluate,poll});
     await checkArchitectureColors({evaluate,poll});
     await checkArchitectureConnectDrag({evaluate});
+    await checkArchitectureRouting({evaluate});
     assert.deepEqual(errors,[]);
   } finally {
     socket?.close(); child.kill(); server.close();
