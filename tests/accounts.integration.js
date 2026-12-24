@@ -404,7 +404,8 @@ hostedTest('User Management discloses only counts and can delete only a verified
   await api('admin/users',401,{session:admin,proof:null});
   const pending=(await users()).users;
   assert.deepEqual(pending.map(user=>user.status),['pending','approved']);
-  assert.deepEqual(Object.keys(pending[0]).sort(),['canDelete','createdAt','customers','id','role','status','tracks','username']);
+  assert.deepEqual(Object.keys(pending[0]).sort(),['archs','canDelete','canEditRemark','canManage','canPromote','canRevoke','createdAt',
+    'customers','id','isOwner','notes','remark','role','status','tracks','username','wikis']);
   assert.deepEqual(pending.map(user=>user.canDelete),[true,false]);
   await decide(admin,pending[0].id);
   const member=await login(username,secret);
@@ -416,11 +417,17 @@ hostedTest('User Management discloses only counts and can delete only a verified
   await manage(admin,{id:admin.id,action:'delete',username:admin.username},403);
   const node={id:'fixture-node',title:'Private Track name',type:'business',status:'进行中',x:0,y:0,owner:'',detail:'',collapsed:false,isProject:true};
   const fixture=addCustomer(addCustomer(emptyWorkspace(),'Private synthetic customer','active'),'Archived synthetic customer','archive');
-  for(const customer of fixture.customers)customer.graph.nodes=[node];
+  const stamp='2026-03-17T00:00:00.000Z';
+  for(const customer of fixture.customers)Object.assign(customer,{
+    graph:{...customer.graph,nodes:[node]},
+    knowMeCards:['a','b'].map((id,index)=>({id,title:'Card',content:'',color:'#FFFFFF',x:0,y:index*200,width:180,height:120})),
+    wikiPages:['p','q','r'].map(id=>({id,parentId:null,title:id,markdown:'',createdAt:stamp,updatedAt:stamp})),
+    architectureDiagrams:[{id:'topology',title:'Topology',nodes:[],edges:[]}]
+  });
   const workspace=setCustomerArchived(validateWorkspace(fixture),'archive',true);
   await write(member,0,workspace);
   const summary=(await users()).users.find(user=>user.id===member.id);
-  assert.deepEqual([summary.customers,summary.tracks,summary.canDelete],[1,1,false]);
+  assert.deepEqual([summary.customers,summary.tracks,summary.notes,summary.wikis,summary.archs,summary.canDelete],[1,1,2,3,1,false]);
   const deletion={id:member.id,action:'delete',username};
   assert.equal((await manage(admin,deletion,409)).value.error,'user_has_data');
   assert.deepEqual(await read(member),{revision:1,workspace});
@@ -496,7 +503,7 @@ hostedTest('User Management discloses only counts and can delete only a verified
     writing=write(racer,0,workspace);void writing.catch(()=>{});
     await waitForLock('INSERT INTO udon_workspace%');
     deleting=manage(admin,deleteFixture(race.id,race.username),409);void deleting.catch(()=>{});
-    await waitForLock('SELECT username,role,status FROM udon_account WHERE id=%FOR UPDATE');
+    await waitForLock('SELECT username,role,status,is_owner FROM udon_account WHERE id=%FOR UPDATE');
     await blocker.query('COMMIT');committed=true;
     assert.equal((await writing).value.revision,1);
     assert.equal((await deleting).value.error,'user_has_data');
@@ -553,6 +560,92 @@ hostedTest('Active sessions renew in PostgreSQL up to the absolute limit; idle o
     assert.equal(result.cookie,null,'idle or unproven reads never set a cookie');
     assert.equal((await stored()).expires_at.getTime(),before,'idle or unproven reads keep the stored expiry');
   }
+});
+
+hostedTest('User Management roles: only the owner grants admin, admins manage members only', async ({
+  pool,startWeb,stopWeb,maintenance,api,register,login,decide,write
+})=>{
+  maintenance(['migrate']);
+  const secret=password();
+  maintenance(['create-admin','fixture-owner'],`${secret}\n${secret}\n`);
+  await startWeb();
+  const owner=await login('fixture-owner',secret);
+  const list=async (session,query='',expected=200)=>(await api(`admin/users${query}`,expected,{session})).value;
+  const manage=async (session,body,expected=200)=>(await api('admin/users',expected,{session,method:'POST',body})).value;
+  const find=async (name,session=owner)=>(await list(session,`?q=${encodeURIComponent(name)}`)).users.find(user=>user.username===name);
+  for(const name of ['fixture-deputy','fixture-member','fixture-waiting'])await register(name,secret);
+  for(const name of ['fixture-deputy','fixture-member'])await decide(owner,(await find(name)).id);
+  const deputyRow=await find('fixture-deputy'), memberRow=await find('fixture-member'), waiting=await find('fixture-waiting'),
+    ownerRow=await find('fixture-owner');
+  assert.deepEqual([ownerRow.isOwner,ownerRow.role,ownerRow.canEditRemark,ownerRow.canRevoke,ownerRow.canDelete],[true,'admin',true,false,false]);
+  assert.deepEqual([memberRow.canPromote,waiting.canPromote,memberRow.canManage],[true,false,true]);
+  const overview=await list(owner);
+  assert.deepEqual([overview.pendingCount,overview.viewerIsOwner,overview.users[0].username],[1,true,'fixture-waiting']);
+
+  assert.equal((await manage(owner,{id:waiting.id,action:'promote'},409)).error,'user_changed');
+  assert.deepEqual(await manage(owner,{id:deputyRow.id,action:'promote'}),{role:'admin'});
+  assert.equal((await manage(owner,{id:deputyRow.id,action:'promote'},409)).error,'user_changed');
+  const deputy=await login('fixture-deputy',secret);
+  const deputyView=await list(deputy);
+  assert.equal(deputyView.viewerIsOwner,false);
+  assert(deputyView.users.every(user=>!user.canPromote&&!user.canRevoke));
+  assert.deepEqual(deputyView.users.filter(user=>user.canEditRemark).map(user=>user.username).sort(),['fixture-member','fixture-waiting']);
+  for(const action of ['promote','revoke'])
+    assert.equal((await manage(deputy,{id:memberRow.id,action},403)).error,'forbidden');
+  for(const target of [ownerRow,deputyRow]) {
+    for(const body of [{action:'disable'},{action:'enable'},{action:'revoke'},{action:'delete',username:target.username},{action:'remark',remark:'x'}])
+      assert.equal((await manage(deputy,{id:target.id,...body},403)).error,'forbidden');
+  }
+  for(const body of [{action:'disable'},{action:'revoke'},{action:'delete',username:'fixture-owner'}])
+    assert.equal((await manage(owner,{id:ownerRow.id,...body},403)).error,'forbidden');
+  assert.deepEqual(await manage(owner,{id:ownerRow.id,action:'remark',remark:'  Nate  '}),{remark:'Nate'});
+  assert.deepEqual(await manage(owner,{id:deputyRow.id,action:'remark',remark:'Deputy'}),{remark:'Deputy'});
+  assert.deepEqual(await manage(deputy,{id:waiting.id,action:'remark',remark:'Pending 50%_off \\ test'}),{remark:'Pending 50%_off \\ test'});
+  assert.deepEqual(await manage(deputy,{id:memberRow.id,action:'remark',remark:'Finance team'}),{remark:'Finance team'});
+  for(const remark of ['x'.repeat(65),'a\u0007b',42])
+    assert.equal((await manage(deputy,{id:memberRow.id,action:'remark',remark},400)).error,'invalid_remark');
+  assert.deepEqual(await manage(deputy,{id:memberRow.id,action:'remark',remark:'é'.repeat(64)}),{remark:'é'.repeat(64)});
+  assert.deepEqual(await manage(deputy,{id:memberRow.id,action:'remark',remark:'   '}),{remark:null});
+  assert.equal((await pool.query('SELECT remark FROM udon_account WHERE id=$1',[memberRow.id])).rows[0].remark,null);
+  await manage(deputy,{id:memberRow.id,action:'remark',remark:'Finance team'});
+  await manage(deputy,{id:memberRow.id,action:'remark'},400);
+  await manage(deputy,{id:memberRow.id,action:'disable',remark:'x'},400);
+
+  const names=async (query,session=deputy)=>(await list(session,query)).users.map(user=>user.username);
+  assert.deepEqual(await names('?q=FINANCE'),['fixture-member']);
+  assert.deepEqual(await names('?q=deputy'),['fixture-deputy']);
+  assert.deepEqual(await names(`?q=${encodeURIComponent('50%_')}`),['fixture-waiting']);
+  assert.deepEqual(await names(`?q=${encodeURIComponent('%')}`),['fixture-waiting']);
+  assert.deepEqual(await names(`?q=${encodeURIComponent('_')}`),['fixture-waiting']);
+  assert.deepEqual(await names(`?q=${encodeURIComponent('\\')}`),['fixture-waiting']);
+  assert.deepEqual(await names('?filter=pending'),['fixture-waiting']);
+  assert.deepEqual(await names('?filter=admin'),['fixture-deputy','fixture-owner']);
+  await manage(deputy,{id:memberRow.id,action:'disable'});
+  assert.deepEqual(await names('?filter=disabled&q=fin'),['fixture-member']);
+  assert.deepEqual(await names('?filter=disabled&q=nobody'),[]);
+  for(const query of ['?filter=bogus','?filter=all&filter=pending','?q=a&q=b','?page=1','?after=bad',`?q=${'x'.repeat(65)}`,'?q=%07'])
+    assert.equal((await list(deputy,query,400)).error,'invalid_request');
+  await manage(owner,{id:memberRow.id,action:'promote'},409);
+  await manage(deputy,{id:memberRow.id,action:'enable'});
+
+  assert.deepEqual(await manage(owner,{id:deputyRow.id,action:'revoke'}),{role:'member'});
+  assert.equal((await manage(owner,{id:deputyRow.id,action:'revoke'},409)).error,'user_changed');
+  assert.equal((await api('admin/users',403,{session:deputy})).value.error,'forbidden');
+  assert.equal((await api('session',200,{session:deputy})).value.role,'member');
+  assert.deepEqual(await manage(owner,{id:deputyRow.id,action:'disable'}),{status:'disabled'});
+  await manage(owner,{id:deputyRow.id,action:'enable'});
+  await pool.query("UPDATE udon_account SET status='disabled' WHERE id=$1",[deputyRow.id]);
+  await assert.rejects(pool.query("UPDATE udon_account SET role='admin',is_owner=true WHERE id=$1",[deputyRow.id]),/udon_account_owner_check|udon_single_owner/);
+  await pool.query("UPDATE udon_account SET status='approved',role='admin' WHERE id=$1",[deputyRow.id]);
+  await assert.rejects(pool.query('UPDATE udon_account SET is_owner=true WHERE id=$1',[deputyRow.id]),/udon_single_owner/);
+  await assert.rejects(pool.query("UPDATE udon_account SET remark=' padded' WHERE id=$1",[deputyRow.id]),/udon_account_remark_check/);
+
+  // Rolled-back code can bootstrap without setting is_owner; the earliest approved admin becomes owner on next use.
+  await pool.query('UPDATE udon_account SET is_owner=false');
+  const deputyAgain=await login('fixture-deputy',secret);
+  assert.equal((await list(deputyAgain)).viewerIsOwner,false);
+  assert.equal((await pool.query('SELECT username FROM udon_account WHERE is_owner')).rows[0].username,'fixture-owner');
+  await stopWeb();
 });
 
 async function sharingAccounts({pool,maintenance,startWeb,login,write}) {

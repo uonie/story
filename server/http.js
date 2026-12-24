@@ -8,6 +8,7 @@ import { accountCreation, activeSetupHash, hasAccounts, insertInitialAdmin, setu
 import { guardSharedWorkspace, handleSharing, invalidateAccountShares, pruneShareAnchors, storedWorkspace } from './customer-sharing.js';
 import { transaction } from './db.js';
 import { SESSION_SECONDS, sessionRenewal } from './session-renewal.js';
+import { listUsers, manageUser } from './user-admin.js';
 import { commonPassword, hashPassword, normalizePassword, normalizeUsername, verifyPassword } from './passwords.js';
 
 const HOST = '127.0.0.1';
@@ -149,64 +150,6 @@ export function createHostedServer(pool, config) {
     return next;
   }
 
-  async function managedUsers(db, req) {
-    const params = new URLSearchParams(req.url.split('?',2)[1]);
-    const after = params.get('after'), cursor = /^(0|1):([a-z0-9._-]{3,64})$/.exec(after ?? '');
-    if ([...params.keys()].some(key=>key!=='after') || params.getAll('after').length>1 || (after!==null && !cursor)) fail(400,'invalid_request');
-    const {rows} = await db.query(`WITH page AS (
-      SELECT id,username,role,status,created_at,status<>'pending' AS past_pending
-      FROM udon_account WHERE $1::boolean IS NULL OR (status<>'pending',username)>($1,$2::text COLLATE "C")
-      ORDER BY past_pending,username LIMIT $3
-    )
-    SELECT a.id,a.username,a.role,a.status,a.created_at AS "createdAt",counts.customers,counts.tracks,
-      a.role='member' AND (w.account_id IS NULL OR w.snapshot=$4::jsonb) AND NOT EXISTS (
-        SELECT 1 FROM udon_customer_share sh JOIN udon_share_grant g ON g.share_id=sh.id WHERE sh.owner_id=a.id
-      ) AS "canDelete"
-    FROM page a LEFT JOIN udon_workspace w ON w.account_id=a.id
-    CROSS JOIN LATERAL (
-      SELECT count(*)::int AS customers,COALESCE(sum((
-        SELECT count(*) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.record->'graph'->'nodes')='array'
-          THEN c.record->'graph'->'nodes' ELSE '[]'::jsonb END) AS n(record)
-        WHERE n.record @> '{"isProject":true}'
-      )),0)::int AS tracks
-      FROM jsonb_array_elements(CASE WHEN w.snapshot->'version'='2'::jsonb AND jsonb_typeof(w.snapshot->'customers')='array'
-        THEN w.snapshot->'customers' ELSE '[]'::jsonb END) AS c(record)
-      WHERE jsonb_typeof(c.record)='object' AND NOT c.record @> '{"archived":true}'
-    ) counts
-    ORDER BY a.past_pending,a.username`, [cursor ? cursor[1]==='1' : null,cursor?.[2] ?? '',userPageSize+1,emptySnapshot]);
-    const users = rows.slice(0,userPageSize), last = users.at(-1);
-    return {users,next:rows.length>userPageSize?`${Number(last.status!=='pending')}:${last.username}`:null};
-  }
-
-  async function manageUser(db, body, adminId) {
-    const deleting = body?.action === 'delete';
-    if (!(deleting ? fields(body,'id','action','username') : fields(body,'id','action')) ||
-      typeof body.id !== 'string' || !uuid.test(body.id) || !['disable','enable','delete'].includes(body.action) ||
-      (deleting && (typeof body.username!=='string' || normalizeUsername(body.username)!==body.username))) fail(400,'invalid_request');
-    const {rows:[target]} = await db.query('SELECT username,role,status FROM udon_account WHERE id=$1 FOR UPDATE',[body.id]);
-    if (!target) fail(409,'user_changed');
-    if (target.role !== 'member') fail(403,'forbidden');
-    if (deleting) {
-      if (target.username!==body.username) fail(409,'user_changed');
-      // The target account lock excludes workspace saves. Compare the latest row with the complete canonical empty snapshot.
-      const {rowCount}=await db.query(`SELECT 1 FROM udon_workspace WHERE account_id=$1 AND (snapshot<>$2::jsonb OR EXISTS (
-        SELECT 1 FROM udon_customer_share sh JOIN udon_share_grant g ON g.share_id=sh.id WHERE sh.owner_id=$1
-      ))`,[body.id,emptySnapshot]);
-      if(rowCount)fail(409,'user_has_data');
-      await invalidateAccountShares(db,adminId,body.id,'delete');
-      await db.query('DELETE FROM udon_account WHERE id=$1',[body.id]);
-      return {deleted:true};
-    }
-    const enabling = body.action==='enable';
-    if (target.status !== (enabling?'disabled':'approved')) fail(409,'user_changed');
-    // Disabled sessions can report the reason but cannot read or write. Re-enabling requires a fresh login.
-    if (enabling) await db.query('DELETE FROM udon_session WHERE account_id=$1',[body.id]);
-    const status = enabling?'approved':'disabled';
-    await db.query('UPDATE udon_account SET status=$2 WHERE id=$1',[body.id,status]);
-    if (!enabling) await invalidateAccountShares(db,adminId,body.id,'disable');
-    return {status};
-  }
-
   async function api(req, res, path) {
     const ip = config.trustProxy && isIP(req.headers['x-real-ip'] ?? '') ? req.headers['x-real-ip'] : req.socket.remoteAddress;
     apiLimit(ip);
@@ -346,7 +289,8 @@ export function createHostedServer(pool, config) {
       const result = await transaction(pool,async db => {
         const admin = await account(db,token,true);
         if (admin.role !== 'admin') fail(403,'forbidden');
-        if (userManagement) return method==='GET'?managedUsers(db,req):manageUser(db,body,admin.id);
+        if (userManagement) return method==='GET'?listUsers(db,req.url,admin.id,{fail,emptySnapshot,pageSize:userPageSize}):
+          manageUser(db,body,admin.id,{fields,uuid,fail,emptySnapshot,normalizeUsername,invalidateAccountShares});
         if (method === 'GET') {
           const {rows} = await db.query("SELECT id,username FROM udon_account WHERE status='pending' ORDER BY created_at,id LIMIT 100");
           return {pending:rows};

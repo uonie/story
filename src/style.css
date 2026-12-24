@@ -309,20 +309,65 @@ html:has(body.customer-mode),body.customer-mode{background:#fff}
 .account-dialog ul{list-style:none;padding:0}
 .account-dialog li{display:flex;align-items:center;gap:8px;margin:6px 0}
 .account-dialog li span:first-child{margin-right:auto;overflow-wrap:anywhere}
-.account-dialog.user-management{width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
-.user-management h2{margin:0 0 12px;color:#1e293b;font-size:17px}
+.account-dialog.user-management{width:min(960px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);display:flex;flex-direction:column;overflow:hidden}
+.account-dialog.user-management:not([open]){display:none}
+.user-management h2{margin:0 0 8px;color:#1e293b;font-size:17px}
 .user-management p[data-user-status]:empty{display:none}
-.user-management p[data-user-status]{font-size:12px}
+.user-management p[data-user-status]{margin:0 0 6px;font-size:12px}
+.user-management [data-users]{display:flex;flex-direction:column;min-height:0;flex:1}
+.user-management-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding-bottom:8px}
+.user-management-toolbar[hidden]{display:none}
+.user-management-toolbar input{flex:1 1 200px;min-width:0;padding:5px 8px;font-size:12px}
+.user-management-filters{display:flex;flex-wrap:wrap;gap:4px}
+.user-management-filters button{padding:3px 10px;border-radius:999px;font-size:11px}
+.user-management-filters button[aria-pressed=true]{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.user-management-filters [data-user-pending-count]{margin-inline-start:4px;padding:0 5px;border-radius:999px;background:#f59e0b;color:#fff;font-size:10px}
+.user-management-scroll{overflow:auto;min-height:120px;max-height:min(620px,calc(100dvh - 210px));border:1px solid #e2e8f0;border-radius:6px;overscroll-behavior:contain}
+.user-management-head,.user-management .user-management-list li{display:grid;grid-template-columns:minmax(96px,1.1fr) minmax(110px,1.5fr) 58px 58px repeat(5,40px) 78px minmax(170px,1.6fr);align-items:center;gap:0 8px;padding:0 10px}
+.user-management-head{position:sticky;top:0;z-index:1;height:28px;background:#f8fafc;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:11px;font-weight:600}
+.user-management-head>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.user-management-head .user-head-count,.user-management-list .user-cell-count{text-align:right}
+.user-management-head .user-head-counts,.user-management-list .user-cell-counts{display:none}
 .user-management-list{margin:0}
-.user-management .user-management-list li{justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin:0;padding:10px 0;border-bottom:1px solid #e2e8f0}
-.user-management-list li strong{color:#1e293b;overflow-wrap:anywhere}
-.user-management-list li small{display:block;color:#64748b;font-size:11px;line-height:1.55}
-.user-management-status{display:inline-block;margin-inline-start:6px;padding:2px 6px;border-radius:4px;background:#eff6ff;color:#1d4ed8;font-size:10px}
-[data-user-status="pending"] .user-management-status{background:#fffbeb;color:#92400e}
-[data-user-status="disabled"] .user-management-status,[data-user-status="rejected"] .user-management-status{background:#f1f5f9;color:#475569}
-.user-management-actions,.user-management-pages{display:flex;flex-wrap:wrap;gap:4px}
-.user-management-actions button,.user-management-pages button{padding:5px 8px;font-size:11px}
-.user-management-pages{justify-content:flex-end;margin-top:8px}
+.user-management .user-management-list li{min-height:32px;margin:0;border-bottom:1px solid #f1f5f9;font-size:12px}
+.user-management .user-management-list li:hover{background:#f8fafc}
+.user-management-list li[data-user-status=pending]{background:#fffbeb}
+.user-management-list li[data-user-status=disabled],.user-management-list li[data-user-status=rejected]{color:#94a3b8}
+.user-management .user-management-list li span{margin-right:0}
+.user-cell{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.user-management-list .user-cell-name{color:#1e293b;font-weight:600}
+.user-cell-remark{display:flex;align-items:center;gap:2px;color:#475569}
+.user-remark-text{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.user-management-list .user-remark-edit{flex:none;padding:0 4px;border:0;background:none;color:#94a3b8;font-size:12px;line-height:20px}
+.user-management-list .user-remark-edit:hover{color:#1d4ed8}
+.user-cell-remark.editing{overflow:visible}
+.user-remark-input{width:100%;padding:2px 6px;font-size:12px}
+.user-cell-role,.user-cell-status{font-size:11px}
+[data-user-role=owner] .user-cell-role,[data-user-role=admin] .user-cell-role{color:#1d4ed8;font-weight:600}
+[data-user-status=pending] .user-cell-status{color:#b45309;font-weight:600}
+[data-user-status=disabled] .user-cell-status,[data-user-status=rejected] .user-cell-status{color:#64748b}
+.user-cell-count{font-variant-numeric:tabular-nums;color:#334155}
+.user-cell-count.zero{color:#cbd5e1}
+.user-cell-joined{color:#94a3b8;font-size:11px;font-variant-numeric:tabular-nums}
+.user-management-list .user-cell-actions{display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:4px;overflow:visible}
+.user-management-list .user-cell-actions button{padding:2px 7px;font-size:11px;line-height:18px;white-space:nowrap}
+.user-management-list .user-cell-actions button[data-confirming]{background:#fef2f2;border-color:#dc2626;color:#b91c1c}
+.user-cell-owner-mark{padding:1px 6px;border-radius:4px;background:#eff6ff;color:#1d4ed8;font-size:10px}
+.user-cell-no-delete{color:#cbd5e1;cursor:help}
+.user-management-more{margin:8px 10px;font-size:12px}
+[data-user-sentinel]{height:1px}
+#account-admin .user-management-badge{margin-inline-start:5px;padding:0 5px;border-radius:999px;background:#f59e0b;color:#fff;font-size:10px;line-height:16px;display:inline-block}
+#account-admin .user-management-badge[hidden]{display:none}
+@media (max-width:720px){
+  .user-management-head{display:none}
+  .user-management .user-management-list li{grid-template-columns:minmax(0,1fr) auto auto auto;grid-template-areas:"name role status counts" "remark remark actions actions";gap:0 6px;padding:4px 8px}
+  .user-management-list .user-cell-name{grid-area:name}.user-management-list .user-cell-remark{grid-area:remark}
+  .user-management-list .user-cell-role{grid-area:role}.user-management-list .user-cell-status{grid-area:status}
+  .user-management-list .user-cell-counts{grid-area:counts;display:block;color:#64748b;font-size:11px;font-variant-numeric:tabular-nums}
+  .user-management-list .user-cell-count,.user-management-list .user-cell-joined{display:none}
+  .user-management-list .user-cell-actions{grid-area:actions}
+  .user-management-scroll{max-height:calc(100dvh - 230px)}
+}
 .user-management [data-user-delete] h3{margin:12px 0}
 .account-gate::backdrop{background:#f8fafc}
 #account-notice:empty{margin:0}

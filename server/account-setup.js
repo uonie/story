@@ -23,8 +23,8 @@ export async function activeSetupHash(db) {
 }
 
 export async function insertInitialAdmin(db, username, hash) {
-  const {rows:[admin]} = await db.query(`INSERT INTO udon_account (id,username,password_hash,role,status,decided_at)
-    SELECT $1,$2,$3,'admin','approved',now() WHERE NOT EXISTS (SELECT 1 FROM udon_account WHERE role='admin')
+  const {rows:[admin]} = await db.query(`INSERT INTO udon_account (id,username,password_hash,role,status,decided_at,is_owner)
+    SELECT $1,$2,$3,'admin','approved',now(),true WHERE NOT EXISTS (SELECT 1 FROM udon_account WHERE role='admin')
     ON CONFLICT (username) DO NOTHING RETURNING id,username,role`,[randomUUID(),username,hash]);
   return admin;
 }
