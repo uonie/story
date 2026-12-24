@@ -359,7 +359,7 @@ export async function verifyHostedBrowser({origin,pool,adminPassword,password,ac
     await wait(`${formReady}&&document.querySelector('#account-notice').dataset.i18n==='account.pending'`);
     assert.equal(await evaluate(`document.querySelector('#app').children.length`),0);
     await auth('maintainer',adminPassword);await ready();
-    assert.deepEqual(await evaluate("['#account-admin','#approval-title'].map(sel=>document.querySelector(sel).textContent)"),['用户','用户']);
+    assert.deepEqual(await evaluate("['#account-admin','#approval-title'].map(sel=>document.querySelector(sel).firstChild.textContent)"),['用户','用户']);
     await click('#account-admin');await wait(`document.querySelectorAll('#approval-dialog li[data-user-status=pending]').length===3`);
     for (const count of [2,1,0]) {
       await click('#approval-dialog [data-user-action=approve]');
@@ -1594,9 +1594,10 @@ export async function verifyHostedBrowser({origin,pool,adminPassword,password,ac
     await click('#account-reload');await wait(`!window.previousAuthDocument&&${formReady}&&${notice('disabled')}`);
     await viewport(390,true);
     await auth('maintainer',adminPassword);await ready();await openUsers();
-    assert.deepEqual(await evaluate("['#account-admin','#approval-title'].map(sel=>document.querySelector(sel).textContent)"),['User','User']);
-    assert.deepEqual(await evaluate(`['customers','tracks','notes','wikis','archs'].map(name=>document.querySelector(${string(row)}+' .user-cell-'+name).textContent)`),['2','0','0','0','0']);
-    assert.match(await evaluate(`document.querySelector(${string(row)}+' .user-cell-counts').textContent`),/^2 · 0 · 0 · 0 · 0$/);
+    assert.deepEqual(await evaluate("['#account-admin','#approval-title'].map(sel=>document.querySelector(sel).firstChild.textContent)"),['User','User']);
+    assert.deepEqual(await evaluate(`['customers','tracks','notes','wikis','archs'].map(name=>document.querySelector(${string(row)}+' .user-cell-'+name).textContent)`),['2','1','0','0','0'],'paused tracks are counted');
+    assert.match(await evaluate(`document.querySelector(${string(row)}+' .user-cell-counts').textContent`),/^2 · 1 · 0 · 0 · 0 ↘\d+$/);
+    assert.match(await evaluate(`document.querySelector(${string(row)}+' .user-shared-badge').title`),/accepted and currently visible: \d+ \(pending invitations not included\)/);
     assert.doesNotMatch(await evaluate(`document.querySelector(${string(row)}).textContent`),/Fictional Harbor/);
     assert.equal(await evaluate(exists(action('delete'))),false,'a nonempty account offers no deletion action');
     assert.match(await evaluate(`document.querySelector(${string(row)}+' .user-cell-no-delete').title`),/still has data and cannot be deleted/);
@@ -1633,11 +1634,22 @@ export async function verifyHostedBrowser({origin,pool,adminPassword,password,ac
     assert.equal(managementPosts,beforeConfirm+1);
     assert.equal(await emptyAccount(),undefined,'only the twice-confirmed empty fixture account is deleted');
     await managementClick(action('remark'));await wait(`document.activeElement?.matches(${string(row+' input.user-remark-input')})`);
+    const beforeRemark=managementPosts;
     await fill(`${row} input.user-remark-input`,'  Harbor desk  ');await keyPress('Enter');
     await wait(`document.querySelector(${string(row+' .user-remark-text')})?.textContent==='Harbor desk'`);
     assert.equal((await pool.query('SELECT remark FROM udon_account WHERE id=$1',[bobId])).rows[0].remark,'Harbor desk');
+    assert.equal(managementPosts,beforeRemark+1,'Enter and the blur that follows it submit once');
+    await managementClick(action('remark'));await fill(`${row} input.user-remark-input`,'Harbor front');
+    await evaluate(`document.querySelector(${string(row+' input.user-remark-input')}).blur()`);
+    await wait(`!document.querySelector('input.user-remark-input')&&document.querySelector(${string(row+' .user-remark-text')})?.textContent==='Harbor front'`);
+    assert.equal((await pool.query('SELECT remark FROM udon_account WHERE id=$1',[bobId])).rows[0].remark,'Harbor front','leaving the field saves');
+    assert.equal(managementPosts,beforeRemark+2);
+    await managementClick(action('remark'));await evaluate(`document.querySelector(${string(row+' input.user-remark-input')}).blur()`);
+    await wait("!document.querySelector('input.user-remark-input')");
+    assert.equal(managementPosts,beforeRemark+2,'an unchanged blur sends nothing');
     await managementClick(action('remark'));await fill(`${row} input.user-remark-input`,'discarded');await keyPress('Escape');
-    await wait(`!document.querySelector('input.user-remark-input')&&document.querySelector(${string(row+' .user-remark-text')})?.textContent==='Harbor desk'`);
+    await wait(`!document.querySelector('input.user-remark-input')&&document.querySelector(${string(row+' .user-remark-text')})?.textContent==='Harbor front'`);
+    assert.equal(managementPosts,beforeRemark+2,'Esc cancels without saving');
     await fill('[data-user-search]','HARBOR');
     await wait(`[...document.querySelectorAll('#approval-dialog li[data-user-id]')].map(li=>li.dataset.userId).join()===${string(String(bobId))}`);
     await fill('[data-user-search]','');await managementClick('[data-user-filter=admin]');

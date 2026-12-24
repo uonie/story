@@ -1,5 +1,7 @@
+import { acceptedSharedCount } from './customer-sharing.js';
 // Administrator user management: approval lives in /api/admin/decision; this module lists accounts and applies
-// account-level actions. It never reads or changes share permissions apart from the existing delete/disable guards.
+// account-level actions. It never changes share permissions; it only reads the existing delete/disable guards and a
+// read-only count of accepted workspaces shared with each user.
 const filters = {all:'true',pending:"a.status='pending'",disabled:"a.status='disabled'",admin:"a.role='admin'"};
 const control = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 const REMARK_LIMIT = 64;
@@ -38,6 +40,8 @@ export async function listUsers(db, url, viewerId, {fail, emptySnapshot, pageSiz
   if ([...params.keys()].some(key=>!['after','filter','q'].includes(key)) || !['after','filter','q'].every(single) ||
     (after!==null && !cursor) || !Object.hasOwn(filters,filter) || [...q].length > SEARCH_LIMIT || control.test(q)) fail(400,'invalid_request');
   const owner = await viewerIsOwner(db,viewerId);
+  // TRACK counts each primary node once, as listTracks(graph,{includePaused:true}) does for active and paused tracks;
+  // older inactive inline boards (its legacy entries) are history, not tracks, and are not counted.
   const {rows} = await db.query(`WITH page AS (
     SELECT a.id,a.username,a.role,a.status,a.created_at,a.is_owner,a.remark,a.status<>'pending' AS past_pending
     FROM udon_account a
@@ -46,7 +50,7 @@ export async function listUsers(db, url, viewerId, {fail, emptySnapshot, pageSiz
     ORDER BY past_pending,a.username LIMIT $3
   )
   SELECT a.id,a.username,a.role,a.status,a.created_at AS "createdAt",a.is_owner AS "isOwner",a.remark,
-    counts.customers,counts.tracks,counts.notes,counts.wikis,counts.archs,
+    counts.customers,counts.tracks,counts.notes,counts.wikis,counts.archs,${acceptedSharedCount('a.id')} AS "sharedIn",
     a.role='member' AND (w.account_id IS NULL OR w.snapshot=$4::jsonb) AND NOT EXISTS (
       SELECT 1 FROM udon_customer_share sh JOIN udon_share_grant g ON g.share_id=sh.id WHERE sh.owner_id=a.id
     ) AS "canDelete"
@@ -55,7 +59,11 @@ export async function listUsers(db, url, viewerId, {fail, emptySnapshot, pageSiz
     SELECT count(*)::int AS customers,COALESCE(sum((
       SELECT count(*) FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.record->'graph'->'nodes')='array'
         THEN c.record->'graph'->'nodes' ELSE '[]'::jsonb END) AS n(record)
-      WHERE n.record @> '{"isProject":true}'
+      WHERE n.record @> '{"isProject":true}' OR n.record @> '{"trackPaused":true}' OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.record->'graph'->'tracks')='array'
+          THEN c.record->'graph'->'tracks' ELSE '[]'::jsonb END) AS t(record)
+        WHERE jsonb_typeof(t.record)='object' AND t.record->'primaryNodeId'=n.record->'id'
+      )
     )),0)::int AS tracks,
     COALESCE(sum(CASE WHEN jsonb_typeof(c.record->'knowMeCards')='array' THEN jsonb_array_length(c.record->'knowMeCards') END),0)::int AS notes,
     COALESCE(sum(CASE WHEN jsonb_typeof(c.record->'wikiPages')='array' THEN jsonb_array_length(c.record->'wikiPages') END),0)::int AS wikis,

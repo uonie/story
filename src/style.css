@@ -323,7 +323,7 @@ html:has(body.customer-mode),body.customer-mode{background:#fff}
 .user-management-filters button[aria-pressed=true]{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 .user-management-filters [data-user-pending-count]{margin-inline-start:4px;padding:0 5px;border-radius:999px;background:#f59e0b;color:#fff;font-size:10px}
 .user-management-scroll{overflow:auto;min-height:120px;max-height:min(620px,calc(100dvh - 210px));border:1px solid #e2e8f0;border-radius:6px;overscroll-behavior:contain}
-.user-management-head,.user-management .user-management-list li{display:grid;grid-template-columns:minmax(96px,1.1fr) minmax(110px,1.5fr) 58px 58px repeat(5,40px) 78px minmax(170px,1.6fr);align-items:center;gap:0 8px;padding:0 10px}
+.user-management-head,.user-management .user-management-list li{display:grid;grid-template-columns:minmax(96px,1.1fr) minmax(100px,1.5fr) 58px 58px repeat(5,40px) 56px 78px minmax(160px,1.6fr);align-items:center;gap:0 8px;padding:0 10px}
 .user-management-head{position:sticky;top:0;z-index:1;height:28px;background:#f8fafc;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:11px;font-weight:600}
 .user-management-head>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .user-management-head .user-head-count,.user-management-list .user-cell-count{text-align:right}
@@ -348,6 +348,11 @@ html:has(body.customer-mode),body.customer-mode{background:#fff}
 [data-user-status=disabled] .user-cell-status,[data-user-status=rejected] .user-cell-status{color:#64748b}
 .user-cell-count{font-variant-numeric:tabular-nums;color:#334155}
 .user-cell-count.zero{color:#cbd5e1}
+.user-management-head .user-head-shared-in,.user-management-list .user-cell-shared-in{text-align:right;padding-inline-end:4px;border-inline-start:1px dashed #ddd6fe}
+.user-cell-shared-in{font-variant-numeric:tabular-nums;color:#7c3aed}
+.user-cell-shared-in.zero,.user-shared-badge.zero{color:#cbd5e1}
+.user-management-head .user-head-shared-in{color:#7c3aed}
+.user-shared-badge{color:#7c3aed}
 .user-cell-joined{color:#94a3b8;font-size:11px;font-variant-numeric:tabular-nums}
 .user-management-list .user-cell-actions{display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:4px;overflow:visible}
 .user-management-list .user-cell-actions button{padding:2px 7px;font-size:11px;line-height:18px;white-space:nowrap}
@@ -364,7 +369,7 @@ html:has(body.customer-mode),body.customer-mode{background:#fff}
   .user-management-list .user-cell-name{grid-area:name}.user-management-list .user-cell-remark{grid-area:remark}
   .user-management-list .user-cell-role{grid-area:role}.user-management-list .user-cell-status{grid-area:status}
   .user-management-list .user-cell-counts{grid-area:counts;display:block;color:#64748b;font-size:11px;font-variant-numeric:tabular-nums}
-  .user-management-list .user-cell-count,.user-management-list .user-cell-joined{display:none}
+  .user-management-list .user-cell-count,.user-management-list .user-cell-shared-in,.user-management-list .user-cell-joined{display:none}
   .user-management-list .user-cell-actions{grid-area:actions}
   .user-management-scroll{max-height:calc(100dvh - 230px)}
 }

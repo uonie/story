@@ -8,6 +8,13 @@ const customerAt = (snapshot,key) => `(
   SELECT record FROM jsonb_array_elements(${snapshot}->'customers') AS c(record) WHERE record->>'id'=${key}
 )`;
 const archived = customer => `COALESCE(${customer} @> '{"archived":true}'::jsonb,false)`;
+// Accepted grants the recipient currently sees in shareIndex's received list (owner approved, workspace present, not archived,
+// at least one module). Used for the read-only count in user management.
+export const acceptedSharedCount = recipient => `(SELECT count(*)::int FROM udon_share_grant m
+  JOIN udon_customer_share s ON s.id=m.share_id JOIN udon_workspace w ON w.account_id=s.owner_id
+  JOIN udon_account o ON o.id=s.owner_id AND o.status='approved'
+  CROSS JOIN LATERAL (SELECT ${customerAt('w.snapshot','s.customer_id')} AS record) c
+  WHERE m.recipient_id=${recipient} AND m.status='accepted' AND m.modules<>0 AND c.record IS NOT NULL AND NOT ${archived('c.record')})`;
 const access = row => ({id:row.id,version:row.version,status:row.status,modules:shareModules(row.modules)});
 const grantFields = 'm.id,m.version,m.status,m.modules';
 

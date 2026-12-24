@@ -127,6 +127,15 @@ export function attachUserManagement(app, privateRequest, canManage, onError) {
     const combined = cell('counts');combined.textContent = COUNTS.map(name => params[name]).join(' · ');
     const titleText = t('account.users.countsTitle',params);
     for (const element of [...counts,combined]) element.title = titleText;
+    // Read-only and visually apart from the owned counts: accepted workspaces other users share with this user.
+    const sharedValue = Number.isInteger(user.sharedIn) ? user.sharedIn : null;
+    const sharedTitle = t('account.users.sharedInTitle',{count:sharedValue ?? '–'});
+    const shared = cell('shared-in');shared.textContent = sharedValue ?? '–';shared.title = sharedTitle;
+    if (!sharedValue) shared.classList.add('zero');
+    if (sharedValue !== null) {
+      const badge = document.createElement('span');badge.className = 'user-shared-badge';badge.textContent = `↘${sharedValue}`;
+      badge.title = sharedTitle;if (!sharedValue) badge.classList.add('zero');combined.append(' ',badge);
+    }
     const joined = cell('joined');joined.textContent = String(user.createdAt ?? '').slice(0,10);
     const actions = cell('actions');
     if (user.isOwner) actions.append(cell('owner-mark','account.users.owner'));
@@ -141,7 +150,7 @@ export function attachUserManagement(app, privateRequest, canManage, onError) {
         else { const note = cell('no-delete');note.textContent = '—';note.title = t('account.users.hasData');note.setAttribute('aria-label',note.title);actions.append(note); }
       }
     }
-    item.append(name,remark,role,status,...counts,combined,joined,actions);
+    item.append(name,remark,role,status,...counts,shared,combined,joined,actions);
     return item;
   }
 
@@ -213,7 +222,7 @@ export function attachUserManagement(app, privateRequest, canManage, onError) {
       if (event.key === 'Enter') { event.preventDefault();saveEdit(); }
       else if (event.key === 'Escape') { event.preventDefault();event.stopPropagation();cancelEdit(true); }
     });
-    input.addEventListener('blur',() => { if (editing?.input === input && !busy) cancelEdit(); });
+    input.addEventListener('blur',() => { if (editing?.input === input) saveEdit(false); });
   }
   function cancelEdit(focus = false) {
     if (!editing) return;
@@ -221,14 +230,19 @@ export function attachUserManagement(app, privateRequest, canManage, onError) {
     replaceRow(state.users.get(user.id) ?? user);
     if (focus) list.querySelector(`li[data-user-id="${CSS.escape(user.id)}"] .user-remark-edit`)?.focus();
   }
-  function saveEdit() {
-    if (!editing) return;
-    const {user,input} = editing, value = input.value.trim();
-    if (value === user.remark) return cancelEdit(true);
+  // Enter and blur both save; the saving flag drops the blur that follows Enter or the busy-state inert.
+  function saveEdit(focus = true) {
+    if (!editing || editing.saving || busy) return;
+    const current = editing, {user,input} = current, value = input.value.trim();
+    if (value === user.remark) return cancelEdit(focus);
+    current.saving = true;
     run(async () => {
-      const result = await post({id:user.id,action:'remark',remark:value || null});
-      editing = null;replaceRow({...user,remark:typeof result?.remark === 'string' ? result.remark : ''});
-      list.querySelector(`li[data-user-id="${CSS.escape(user.id)}"] .user-remark-edit`)?.focus();
+      try {
+        const result = await post({id:user.id,action:'remark',remark:value || null});
+        if (editing === current) editing = null;
+        replaceRow({...user,remark:typeof result?.remark === 'string' ? result.remark : ''});
+        if (focus) list.querySelector(`li[data-user-id="${CSS.escape(user.id)}"] .user-remark-edit`)?.focus();
+      } finally { current.saving = false; }
     });
   }
 

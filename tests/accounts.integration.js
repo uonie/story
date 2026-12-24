@@ -405,7 +405,7 @@ hostedTest('User Management discloses only counts and can delete only a verified
   const pending=(await users()).users;
   assert.deepEqual(pending.map(user=>user.status),['pending','approved']);
   assert.deepEqual(Object.keys(pending[0]).sort(),['archs','canDelete','canEditRemark','canManage','canPromote','canRevoke','createdAt',
-    'customers','id','isOwner','notes','remark','role','status','tracks','username','wikis']);
+    'customers','id','isOwner','notes','remark','role','sharedIn','status','tracks','username','wikis']);
   assert.deepEqual(pending.map(user=>user.canDelete),[true,false]);
   await decide(admin,pending[0].id);
   const member=await login(username,secret);
@@ -480,6 +480,40 @@ hostedTest('User Management discloses only counts and can delete only a verified
     assert.equal((await manage(admin,deleteFixture(corrupt.id,corrupt.username),409)).value.error,'user_has_data');
     assert.deepEqual(await snapshotFor(corrupt.id),{revision:7,snapshot});
   }
+  // TRACK counts active and paused tracks once per primary node, including a shared board on an unmarked
+  // primary from older data; inactive legacy inline history is not a track.
+  const trackFixture=addCustomer(emptyWorkspace(),'Track count fixture','active');
+  const trackNode=(id,extra={})=>({id,title:id,type:'business',status:'进行中',x:0,y:0,owner:'',detail:'',collapsed:false,...extra});
+  const board=(id,primaryNodeId)=>({id,primaryNodeId,status:'进行中',boardColumns:[],workPackages:[]});
+  trackFixture.customers[0].graph={...trackFixture.customers[0].graph,
+    nodes:[trackNode('active',{isProject:true}),trackNode('active-shared',{isProject:true}),trackNode('paused',{trackPaused:true}),
+      trackNode('paused-shared',{trackPaused:true}),trackNode('board-only'),trackNode('legacy',{legacyTrackId:'old-inline'}),trackNode('plain')],
+    tracks:[board('b1','active-shared'),board('b2','paused-shared'),board('b3','board-only'),'not-a-board']};
+  await pool.query('UPDATE udon_workspace SET snapshot=$2::jsonb WHERE account_id=$1',[corrupt.id,JSON.stringify(trackFixture)]);
+  assert.equal((await users()).users.find(user=>user.id===corrupt.id).tracks,5);
+
+  // The read-only received count matches the accepted, visible entries of the recipient's own shared list.
+  const sharer=await addFixture('shared-count-owner'),recipient=await addFixture('shared-count-recipient');
+  await decide(admin,sharer.id);await decide(admin,recipient.id);
+  let shared=emptyWorkspace();
+  for(const id of ['accepted','pending','archived','no-modules','outgoing'])shared=addCustomer(shared,`Shared ${id}`,id);
+  const saveShared=snapshot=>pool.query(`INSERT INTO udon_workspace (account_id,revision,snapshot) VALUES ($1,1,$2)
+    ON CONFLICT (account_id) DO UPDATE SET snapshot=EXCLUDED.snapshot`,[sharer.id,JSON.stringify(snapshot)]);
+  await saveShared(shared);
+  const grant=async(customer,recipientId,status,modules)=>{
+    const share=randomUUID();
+    await pool.query('INSERT INTO udon_customer_share (id,owner_id,customer_id) VALUES ($1,$2,$3)',[share,sharer.id,customer]);
+    await pool.query('INSERT INTO udon_share_grant (id,share_id,recipient_id,status,modules) VALUES ($1,$2,$3,$4,$5)',[randomUUID(),share,recipientId,status,modules]);
+  };
+  await grant('accepted',recipient.id,'accepted',3);
+  await grant('pending',recipient.id,'pending',3);
+  await grant('archived',recipient.id,'accepted',3);
+  await grant('no-modules',recipient.id,'accepted',0);
+  const sharedCounts=async()=>{const listed=(await users()).users;return [sharer.id,recipient.id].map(id=>listed.find(user=>user.id===id).sharedIn);};
+  assert.deepEqual(await sharedCounts(),[0,2]);
+  await saveShared(setCustomerArchived(shared,'archived',true));
+  assert.deepEqual(await sharedCounts(),[0,1],'pending, archived and module-less grants are not counted; outgoing shares never count');
+  assert.equal((await users()).users.find(user=>user.id===recipient.id).customers,0,'received workspaces are not owned counts');
 
   const race=await addFixture('race-fixture');
   await decide(admin,race.id);
@@ -518,7 +552,7 @@ hostedTest('User Management discloses only counts and can delete only a verified
   assert.equal(first.users.length,50);
   assert(first.users.every(user=>user.status==='pending'));
   const second=await users(admin,`admin/users?after=${encodeURIComponent(first.next)}`);
-  assert.deepEqual(second.users.map(user=>user.username),['fixture-51','unknown-shape','fixture-admin','member-fixture','race-fixture']);
+  assert.deepEqual(second.users.map(user=>user.username),['fixture-51','unknown-shape','fixture-admin','member-fixture','race-fixture','shared-count-owner','shared-count-recipient']);
   assert.equal(second.next,null);
 });
 
