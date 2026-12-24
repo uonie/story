@@ -602,7 +602,7 @@ hostedTest('User Management roles: only the owner grants admin, admins manage me
   assert.deepEqual(await manage(owner,{id:deputyRow.id,action:'remark',remark:'Deputy'}),{remark:'Deputy'});
   assert.deepEqual(await manage(deputy,{id:waiting.id,action:'remark',remark:'Pending 50%_off \\ test'}),{remark:'Pending 50%_off \\ test'});
   assert.deepEqual(await manage(deputy,{id:memberRow.id,action:'remark',remark:'Finance team'}),{remark:'Finance team'});
-  for(const remark of ['x'.repeat(65),'a\u0007b',42])
+  for(const remark of ['x'.repeat(65),'a\u0007b','a\u2028b','a\u2029b',42])
     assert.equal((await manage(deputy,{id:memberRow.id,action:'remark',remark},400)).error,'invalid_remark');
   assert.deepEqual(await manage(deputy,{id:memberRow.id,action:'remark',remark:'é'.repeat(64)}),{remark:'é'.repeat(64)});
   assert.deepEqual(await manage(deputy,{id:memberRow.id,action:'remark',remark:'   '}),{remark:null});

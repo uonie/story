@@ -1,7 +1,7 @@
 // Administrator user management: approval lives in /api/admin/decision; this module lists accounts and applies
 // account-level actions. It never reads or changes share permissions apart from the existing delete/disable guards.
 const filters = {all:'true',pending:"a.status='pending'",disabled:"a.status='disabled'",admin:"a.role='admin'"};
-const control = /[\p{Cc}]/u;
+const control = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 const REMARK_LIMIT = 64;
 const SEARCH_LIMIT = 64;
 
