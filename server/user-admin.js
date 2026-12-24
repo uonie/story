@@ -17,7 +17,7 @@ export function normalizeRemark(value) {
 
 const likePattern = value => `%${value.replace(/[\\%_]/g,match=>`\\${match}`)}%`;
 
-// A Hosted rollback may let older code create the first administrator after migration 007; restore the owner lazily.
+// A Hosted rollback may let older code create the first administrator after migration 009; restore the owner lazily.
 async function ensureOwner(db) {
   const {rows:[{present}]} = await db.query('SELECT EXISTS (SELECT 1 FROM udon_account WHERE is_owner) AS present');
   if (present) return;

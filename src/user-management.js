@@ -213,7 +213,7 @@ export function attachUserManagement(app, privateRequest, canManage, onError) {
     if (editing) cancelEdit();
     const holder = item.querySelector('.user-cell-remark');
     const input = document.createElement('input');
-    input.className = 'user-remark-input';input.maxLength = 64;input.value = user.remark;input.autocomplete = 'off';input.spellcheck = false;
+    input.className = 'user-remark-input';input.maxLength = 64;input.value = user.remark ?? '';input.autocomplete = 'off';input.spellcheck = false;
     input.title = t('account.users.remarkHint');input.placeholder = t('account.users.remarkHint');
     input.setAttribute('aria-label',`${t('account.users.remark')}: ${user.username}`);
     holder.replaceChildren(input);holder.classList.add('editing');
@@ -234,7 +234,7 @@ export function attachUserManagement(app, privateRequest, canManage, onError) {
   function saveEdit(focus = true) {
     if (!editing || editing.saving || busy) return;
     const current = editing, {user,input} = current, value = input.value.trim();
-    if (value === user.remark) return cancelEdit(focus);
+    if (value === (user.remark ?? '')) return cancelEdit(focus);
     current.saving = true;
     run(async () => {
       try {

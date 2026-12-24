@@ -1635,6 +1635,11 @@ export async function verifyHostedBrowser({origin,pool,adminPassword,password,ac
     assert.equal(await emptyAccount(),undefined,'only the twice-confirmed empty fixture account is deleted');
     await managementClick(action('remark'));await wait(`document.activeElement?.matches(${string(row+' input.user-remark-input')})`);
     const beforeRemark=managementPosts;
+    assert.equal((await pool.query('SELECT remark FROM udon_account WHERE id=$1',[bobId])).rows[0].remark,null);
+    await evaluate(`document.querySelector(${string(row+' input.user-remark-input')}).blur()`);
+    await wait("!document.querySelector('input.user-remark-input')");
+    assert.equal(managementPosts,beforeRemark,'blurring an empty editor over a null remark sends nothing');
+    await managementClick(action('remark'));await wait(`document.activeElement?.matches(${string(row+' input.user-remark-input')})`);
     await fill(`${row} input.user-remark-input`,'  Harbor desk  ');await keyPress('Enter');
     await wait(`document.querySelector(${string(row+' .user-remark-text')})?.textContent==='Harbor desk'`);
     assert.equal((await pool.query('SELECT remark FROM udon_account WHERE id=$1',[bobId])).rows[0].remark,'Harbor desk');
