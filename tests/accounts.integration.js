@@ -531,7 +531,7 @@ hostedTest('Active sessions renew in PostgreSQL up to the absolute limit; idle o
 
   await nearExpiry('1 hour');
   const renewed=await api('session',200,{session,writer:active});
-  assert.match(renewed.cookie,/^(__Host-)?udon_session=[^;]+; Path=\/; HttpOnly; SameSite=Strict; Max-Age=43200(; Secure)?$/);
+  assert.match(renewed.cookie,/^udon_loopback_session=[^;]+; Path=\/; HttpOnly; SameSite=Strict; Max-Age=43200$/);
   assert.equal(renewed.cookie.split(';',1)[0],session.cookie,'renewal keeps the same token');
   let row=await stored();
   assert(Math.abs(row.expires_at-row.now-43200*1000)<5000,'stored expiry moves to about now()+12h');
