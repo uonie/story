@@ -6,6 +6,7 @@ import { ARCH_LIMITS, ARCH_LINK_LIMIT, architectureCellCount, architectureLinkFi
 import { clearDraft, loadDraft, saveDraft } from './architecture-cache.js';
 import { afterSave, fitSaveTip, paintSaveChip, SAVE_FAILED, saveChip } from './save-result.js';
 import { PALETTE } from './model.js';
+import { appFullscreen, FULLSCREEN_ICON } from './fullscreen.js';
 
 const ACC = '#0969da';
 const LINK_ICON = 'M-3 1.5l3-3 M-1.5-3.5l1-1a2.1 2.1 0 0 1 3 3l-1 1 M1.5 3.5l-1 1a2.1 2.1 0 0 1-3-3l1-1';
@@ -344,7 +345,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
       <label class="arch-title-wrap"><span class="arch-sr">${label('diagram')}</span><input class="arch-title" maxlength="100" ${local('aria-label','diagram')} ${readOnly ? 'readonly' : ''}></label>
       <div class="arch-group">
         ${readOnly ? '' : btn('undo','undo') + btn('redo','redo')}
-        ${btn('zoomOut','zoomOut')}<span class="arch-zoom" aria-live="polite">100%</span>${btn('zoomIn','zoomIn')}${btn('fit','fit')}
+        ${btn('zoomOut','zoomOut')}<span class="arch-zoom" aria-live="polite">100%</span>${btn('zoomIn','zoomIn')}${btn('fit','fit')}<button type="button" class="arch-btn arch-icon fullscreen-toggle" data-a="fullscreen" aria-pressed="false" ${local('title','fullscreen')} ${local('aria-label','fullscreen')}>${FULLSCREEN_ICON}</button>
       </div>
       <details class="arch-menu">${menuSummary('export')}<div class="arch-menu-list">
         ${btn('exportJson','exportJson')}${btn('exportSvg','exportSvg')}${btn('exportPng','exportPng')}
@@ -1724,6 +1725,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     if (a === 'zoomIn') graph?.zoom(.2);
     else if (a === 'zoomOut') graph?.zoom(-.2);
     else if (a === 'fit') graph?.zoomToFit({padding:40,maxScale:1});
+    else if (a === 'fullscreen') appFullscreen().toggle();
     else if (a === 'undo') graph?.undo();
     else if (a === 'redo') graph?.redo();
     else if (a === 'save') save();
@@ -1767,7 +1769,15 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
   listen(canvasHost,'touchend',touchEnd);
   listen(win,'beforeunload',() => { if (dirty && doc) saveDraft(scope,doc,draftBase); });
   listen(win,'resize',updateFades);
-  const unsubscribe = subscribe(() => { paintStatus(); renderPalette(); renderProps(); renderPages(); if (readOnly && doc) maskedBanner({masked:maskedCount}); if (doc) renderAria(doc); });
+  const paintFullscreen = () => {
+    const button = root.querySelector('[data-a="fullscreen"]'), active = appFullscreen().isActive(), key = `architecture.${active ? 'exitFullscreen' : 'fullscreen'}`;
+    if (!button) return;
+    button.setAttribute('aria-pressed',String(active));
+    for (const name of ['title','aria-label']) { button.setAttribute(name,t(key)); button.setAttribute(`data-i18n-${name}`,key); }
+  };
+  const unfullscreen = appFullscreen().onChange(paintFullscreen);
+  paintFullscreen();
+  const unsubscribe = subscribe(() => { paintFullscreen(); paintStatus(); renderPalette(); renderProps(); renderPages(); if (readOnly && doc) maskedBanner({masked:maskedCount}); if (doc) renderAria(doc); });
 
   renderPalette();
   open(intent?.id ?? diagrams()[0]?.id);
@@ -1799,7 +1809,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
       if (dirty && doc && !readOnly) saveDraft(scope,doc,draftBase);
       destroyed = true;
       [syncTimer,draftTimer,saveTimer,zoomTimer].forEach(timer => win.clearTimeout(timer));
-      unsubscribe?.(); unfitTip(); controller.abort(); editor?.remove(); drag?.ghost?.remove(); pageResize?.disconnect();
+      unsubscribe?.(); unfullscreen(); unfitTip(); controller.abort(); editor?.remove(); drag?.ghost?.remove(); pageResize?.disconnect();
       clearOverlays(); graph?.dispose(); graph = null; root.remove();
     }
   };

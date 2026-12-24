@@ -465,7 +465,14 @@ async function zoomCanvasTo(zoom){
     area.dispatchEvent(new WheelEvent('wheel',{cancelable:true,deltaY:-Math.log(${zoom}/scale)/.0015,clientX:r.x+r.width/2,clientY:r.y+r.height/2}));
   })()`);
 }
+// On phones the workspace rail is a closed drawer; open it like a user before reaching one of its buttons.
+async function openRailDrawer(){
+  if(await evaluate("document.querySelector('#rail-toggle')?.getAttribute('aria-expanded')!=='false'"))return;
+  await evaluate("document.querySelector('#rail-toggle').click()");
+  await poll(()=>evaluate("document.querySelector('#rail-toggle').getAttribute('aria-expanded')==='true'"));await sleep(260);
+}
 async function pointerClick(selector,count=1,modifiers=0){
+  if(await evaluate(`!!document.querySelector(${JSON.stringify(selector)})?.closest('.rail')`))await openRailDrawer();
   const point=await rect(selector);
   await send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:count,modifiers});
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:count,modifiers});
@@ -1089,6 +1096,7 @@ async function checkCustomerLogo(){
     for(const [id,logo] of expected){
       await pointerClick('#home-button');await poll(()=>evaluate("!document.querySelector('#home-page').hidden"));
       assert(await evaluate(`document.querySelector('${slot}').hidden&&!document.querySelector('#customer-nav img')`));
+      await openRailDrawer();
       const {root}=await send('DOM.getDocument',{depth:0});
       const {nodeId}=await send('DOM.querySelector',{nodeId:root.nodeId,selector:railCustomer(id)});
       const {nodes:[entry]}=await send('Accessibility.getPartialAXTree',{nodeId,fetchRelatives:false});
@@ -1233,7 +1241,7 @@ async function checkBilingualUI(){
     const left=selector=>document.querySelector(selector).getBoundingClientRect().left;
     const gap=overview.getBoundingClientRect().top-header.getBoundingClientRect().bottom;
     return tabs.hidden&&tabs.getClientRects().length===0&&[...tabs.querySelectorAll('button')].every(tab=>tab.tabIndex===-1)
-      &&gap>=0&&gap<=30&&['.home-overview h2','.home-overview p','#home-workspace-summary'].every(selector=>Math.abs(left(selector)-left('#page-title'))<1)
+      &&gap>=0&&gap<=30&&['.home-overview h2','.home-overview p','#home-workspace-summary'].every(selector=>Math.abs(left(selector)-left('.page-identity'))<1)
       &&Math.abs(archive.getBoundingClientRect().right-overview.getBoundingClientRect().right)<1&&document.documentElement.scrollWidth<=innerWidth;
   })()`);
   await reload(JSON.stringify(fixture));await sleep(300);

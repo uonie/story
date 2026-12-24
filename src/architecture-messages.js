@@ -25,6 +25,8 @@ export default {
   'architecture.undo':{zh:'撤销',en:'Undo'},
   'architecture.redo':{zh:'重做',en:'Redo'},
   'architecture.zoomIn':{zh:'放大',en:'Zoom in'},
+  'architecture.fullscreen':{zh:'全屏',en:'Fullscreen'},
+  'architecture.exitFullscreen':{zh:'退出全屏',en:'Exit fullscreen'},
   'architecture.zoomOut':{zh:'缩小',en:'Zoom out'},
   'architecture.fit':{zh:'适应画布',en:'Fit to view'},
   'architecture.export':{zh:'导出',en:'Export'},

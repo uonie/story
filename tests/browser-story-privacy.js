@@ -148,9 +148,14 @@ export async function verifyStoryPrivacyBrowser({
     assert.deepEqual(await evaluate(railLogoProblems),[],'Hosted desktop rail logo');
     await move({x:60,y:4});await checkRail(true);
     assert.deepEqual(await bounds(),desktop,'desktop reveal keeps every rail, header and canvas bound fixed');
+    // On a phone the rail is a drawer that closes after each workspace choice; reopen it to keep exercising the rail.
+    const openRail=async()=>{
+      await evaluate("document.querySelector('#rail-toggle').getAttribute('aria-expanded')==='false'&&document.querySelector('#rail-toggle').click()");
+      await wait("document.querySelector('#rail-toggle').getAttribute('aria-expanded')==='true'");await new Promise(done=>setTimeout(done,260));
+    };
     await viewport(390);
     await wait("innerWidth===390&&document.querySelector('.customer-icon-dot').offsetWidth===7");
-    await checkRail(false);
+    await openRail();await checkRail(false);
     const narrow=await bounds();assert.deepEqual([narrow[0].width,narrow[2].width,narrow.at(-1).width],[54,38,38]);
     await move(railPadding);await checkRail(true);assert.deepEqual(await bounds(),narrow);
     await mouse('mouseWheel',await rect('#customer-nav'),{deltaY:180,deltaX:0});
@@ -160,7 +165,7 @@ export async function verifyStoryPrivacyBrowser({
     await evaluate("document.querySelector('#customer-nav').scrollTop=0");
     await move(await rect(nav('rail-1')));await pointerClick(nav('rail-1'));
     await wait(`document.querySelector('#customer-nav [aria-current=page]')?.dataset.customer==='rail-1'`);
-    await checkRail(true);assert.equal(await text('#rename-customer'),names[1]);
+    await openRail();await move(await rect(nav('rail-1')));await checkRail(true);assert.equal(await text('#rename-customer'),names[1]);
     assert.equal(await evaluate(`getComputedStyle(document.querySelector(${q(nav('rail-1'))}),'::before').backgroundColor`),'rgb(96, 165, 250)');
     await evaluate("window.dispatchEvent(new Event('blur'))");await checkRail(false);
     await move(railPadding);await checkRail(true);
@@ -174,6 +179,7 @@ export async function verifyStoryPrivacyBrowser({
     await wait("document.querySelector('#customer-nav [aria-current=page]')?.dataset.customer==='rail-0'");
     await checkRail(false);assert.deepEqual([puts,revision],[0,0],'hover, scrolling, resize, selection and keyboard focus do not write');
 
+    await openRail();
     const from=await rect(nav('rail-1')), first=await rect(nav('rail-0'));
     await move(from);await mouse('mousePressed',from,{button:'left',clickCount:1});
     await move({x:from.x,y:from.y-10},true);

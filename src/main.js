@@ -16,6 +16,8 @@ import { t, ui, attr, setText, getLocale, setLocale, subscribe, localize, getLoc
 import { afterSave, fitSaveTip, placeSaveTip, SAVE_FAILED } from './save-result.js';
 import { BUILD_VERSION } from './build-info.js';
 import { adaptSharedCustomer } from './shared-adapter.js';
+import { appFullscreen, FULLSCREEN_ICON } from './fullscreen.js';
+import { MIN_ZOOM, MAX_ZOOM, RAIL_KEY, pinchCamera, railCollapsed } from './touch-gestures.js';
 
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => crypto.randomUUID();
@@ -122,10 +124,10 @@ let storageBlocked = !!loadError, saveFailed = false;
 let localFailed = false, dragFailed = false, exportedCopy = false, exportedDraft = '', restorePending = false, retrying = null, writeAttempts = 0;
 const RESTORE_UNCONFIRMED='udon:restoreUnconfirmed', AUTO_RETRY_MS=30000;
 app.innerHTML = `
-  <aside class="rail" ${attr('aria-label','工作区导航')}><img class="rail-logo" src="/src/brand/story.svg" alt="" aria-hidden="true" draggable="false" width="36" height="36"><button id="home-button" class="home-button" type="button" ${attr('title','HOME 概览')} ${attr('aria-label','HOME 概览')}><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z"/></svg></button><div id="customer-nav"></div><button id="add-customer" ${attr('title','添加工作区')} ${attr('aria-label','添加工作区')}>＋</button>${hosted?railVersion():`<div class="rail-bottom">${ui('本机')}<br>${ui('数据')}</div>`}</aside>
+  <aside id="workspace-rail" class="rail" ${attr('aria-label','工作区导航')}><img class="rail-logo" src="/src/brand/story.svg" alt="" aria-hidden="true" draggable="false" width="36" height="36"><button id="home-button" class="home-button" type="button" ${attr('title','HOME 概览')} ${attr('aria-label','HOME 概览')}><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h5v5H3zM12 3h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z"/></svg></button><div id="customer-nav"></div><button id="add-customer" ${attr('title','添加工作区')} ${attr('aria-label','添加工作区')}>＋</button>${hosted?railVersion():`<div class="rail-bottom">${ui('本机')}<br>${ui('数据')}</div>`}</aside>
   <main>
     <header>
-      <div class="page-identity"><button id="customer-logo" class="customer-logo-square" type="button" ${attr('title',hosted?'account.logoHint':'选择方形 PNG、JPEG 或 WebP，最大 8 MB 和 4096 像素边长。图片仅保存在本机。')} ${attr('aria-label','设置工作区 Logo')} hidden><img alt="" hidden><span aria-hidden="true">LOGO</span></button>
+      <div class="page-identity"><button id="rail-toggle" type="button" aria-controls="workspace-rail" aria-expanded="true" ${attr('title','收起工作区导航')} ${attr('aria-label','收起工作区导航')}><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13"/></svg></button><button id="customer-logo" class="customer-logo-square" type="button" ${attr('title',hosted?'account.logoHint':'选择方形 PNG、JPEG 或 WebP，最大 8 MB 和 4096 像素边长。图片仅保存在本机。')} ${attr('aria-label','设置工作区 Logo')} hidden><img alt="" hidden><span aria-hidden="true">LOGO</span></button>
         ${hosted?'<span id="share-logo" class="customer-logo-square" hidden><img alt=""></span>':''}
         <h1 id="page-title"><span id="workspace-title"></span><button id="rename-customer" ${attr('title','点击修改工作区名称')} ${attr('aria-label','修改工作区名称')}></button></h1>
         <span id="home-confidential" lang="en" hidden>CONFIDENTIAL</span><button id="manage-customer" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="customer-menu" ${attr('title','customer.manage')} ${attr('aria-label','customer.manage')} hidden>⋯</button>
@@ -149,7 +151,7 @@ app.innerHTML = `
         <button id="customer-archive" type="button" aria-haspopup="dialog" aria-controls="customer-manager">${ui('customer.archiveList')}</button>
       </div>
     </div>
-    <section class="workspace view-frame"><div class="canvas-header"><div class="tabs"><span class="subtle">${ui('业务 × 人员 × 进展')}</span></div><div class="toolbar"><input id="search" ${attr('aria-label','搜索节点')} ${attr('placeholder','搜索标题、内容、负责人')}><button id="icon-toggle" aria-pressed="true" ${attr('title','显示或隐藏节点类型图标')}>${ui('图标')}</button><button id="undo" ${attr('title','撤销最近一次操作')}>${ui('↶ 撤销')}</button><button id="redo" ${attr('title','没有可重做的操作')} disabled>${ui('↷ 重做')}</button><button id="add" class="primary">${ui('＋ 新建节点')}</button></div></div>
+    <section class="workspace view-frame"><div class="canvas-header"><div class="tabs"><span class="subtle">${ui('业务 × 人员 × 进展')}</span></div><div class="toolbar"><input id="search" ${attr('aria-label','搜索节点')} ${attr('placeholder','搜索标题、内容、负责人')}><button id="icon-toggle" aria-pressed="true" ${attr('title','显示或隐藏节点类型图标')}>${ui('图标')}</button><button id="undo" ${attr('title','撤销最近一次操作')}>${ui('↶ 撤销')}</button><button id="redo" ${attr('title','没有可重做的操作')} disabled>${ui('↷ 重做')}</button><button id="add" class="primary">${ui('＋ 新建节点')}</button><button id="story-fullscreen" class="fullscreen-toggle" type="button" aria-pressed="false" ${attr('title','全屏')} ${attr('aria-label','全屏')}>${FULLSCREEN_ICON}</button></div></div>
     <div class="work-area"><div id="viewport" ${attr('aria-label','工作区故事')}><div id="world"><svg id="edges" aria-hidden="true"></svg><div id="nodes"></div><div id="drop-marker" hidden></div></div><div id="drop-message" role="status" hidden></div><div id="empty-search" hidden>${ui('未找到匹配节点')}</div><div class="canvas-bottom"><span class="graph-count-float">${hosted?'':`<span class="local-first-dot" role="img" ${attr('title','◉ 本地优先 · 无账号 · 不上传数据')} ${attr('aria-label','◉ 本地优先 · 无账号 · 不上传数据')}>◉</span>`}<span id="graph-count"></span></span><div class="zoom-tools workspace-controls" role="group" ${attr('aria-label','customer.canvasControls')}><button id="zoom-out" ${attr('aria-label','缩小')}>−</button><span id="zoom-label"></span><button id="zoom-in" ${attr('aria-label','放大')}>＋</button><button id="zoom-reset" ${attr('aria-label','恢复100%缩放')}>100%</button><button id="fit">${ui('适应画布')}</button><button id="background-toggle" aria-expanded="false" aria-controls="background-menu">${ui('背景 ▾')}</button><div id="background-menu" role="group" ${attr('aria-label','画布背景')} hidden>${[['white','纯白'],['dots','浅底斑点'],['gray','浅灰']].map(([value,label])=>`<button data-background="${value}" aria-pressed="false"><span class="background-preview bg-${value}" aria-hidden="true"></span>${ui(label)}<span class="background-check">✓</span></button>`).join('')}</div></div></div></div><aside id="inspector"></aside></div></section><section id="project-focus-host" class="view-frame" role="tabpanel" aria-labelledby="open-projects" hidden></section><section id="know-me-host" class="view-frame" role="tabpanel" aria-labelledby="know-me-tab" hidden></section>
     <section id="wiki-host" class="view-frame" role="tabpanel" aria-labelledby="wiki-tab" hidden></section><section id="architecture-host" class="view-frame" role="tabpanel" aria-labelledby="architecture-tab" hidden></section></div>
   </main><div id="toast" role="status" hidden></div><dialog id="confirm-dialog"><h3 id="confirm-title"></h3><p id="confirm-body"></p><div class="dialog-actions"><button id="confirm-no">${ui('取消')}</button><button id="confirm-yes" class="danger">${ui('确认')}</button></div></dialog><dialog id="customer-dialog"><form id="customer-form"><h3 id="customer-dialog-title"></h3><label>${ui('工作区名称')}<input id="customer-name" maxlength="100" required autocomplete="off"></label><p id="customer-dialog-note"></p><div class="dialog-actions"><button type="button" id="customer-cancel">${ui('取消')}</button><button type="submit" class="primary">${ui('保存')}</button></div></form></dialog>
@@ -436,6 +438,7 @@ function renderNavigation() {
   updateMainTabs();
   if(home)renderHomeSummary(customers,customers.flatMap(customer=>listTracks(customer.graph)));
   renderCustomerRail(customers);
+  if(!visible||!['story','architecture'].includes(contentView))appFullscreen().exit();
 }
 function railVersion() {
   const [date,time]=/^\d{12}$/.test(BUILD_VERSION)?[BUILD_VERSION.slice(0,6),BUILD_VERSION.slice(6)]:['------','------'];
@@ -931,7 +934,7 @@ async function editCustomer() {
   input.oninput=()=>input.setCustomValidity('');
   dialog.showModal();input.focus();
 }
-$('#home-button').onclick=()=>navigateCustomer();
+$('#home-button').onclick=()=>{void navigateCustomer();collapseNarrowRail();};
 $('#add-customer').onclick=()=>{navigationIntent++;sharing?.close();exitShareMode();return editCustomer();};
 function sizeRenameInput(input) {
   const style=getComputedStyle(input),context=sizeRenameInput.context??=document.createElement('canvas').getContext('2d');
@@ -1290,7 +1293,50 @@ customerNav.onclick=event=>{
   deferredNavigation=null;
   if(target.kind==='customer')void navigateCustomer(target.id);
   else void openReceivedCustomer(target.id);
+  collapseNarrowRail();
 };
+const railToggle=$('#rail-toggle'),narrowRail=matchMedia('(max-width: 760px)'),root=document.documentElement;
+// Desktop keeps a remembered collapsed choice; on a phone the rail is a drawer that starts closed and is never remembered open.
+const railExpanded=()=>narrowRail.matches?root.classList.contains('rail-open'):!root.classList.contains('rail-collapsed');
+function paintRailToggle() {
+  const expanded=railExpanded();
+  railToggle.setAttribute('aria-expanded',String(expanded));
+  const label=expanded?'收起工作区导航':'展开工作区导航';
+  for(const attribute of ['title','aria-label']){railToggle.setAttribute(attribute,t(label));railToggle.setAttribute(`data-i18n-${attribute}`,label);}
+}
+let railAnimation=0;
+function setRailExpanded(expanded,animate=false) {
+  if(animate){root.classList.add('rail-animate');clearTimeout(railAnimation);railAnimation=setTimeout(()=>root.classList.remove('rail-animate'),260);}
+  if(narrowRail.matches)root.classList.toggle('rail-open',expanded);
+  else {
+    root.classList.toggle('rail-collapsed',!expanded);
+    try {localStorage.setItem(RAIL_KEY,JSON.stringify({collapsed:!expanded}));}catch{}
+  }
+  paintRailToggle();
+}
+// Choosing a workspace or HOME from the phone drawer gives the page its space back at once, as the page itself changes.
+function collapseNarrowRail() {if(narrowRail.matches&&root.classList.contains('rail-open'))setRailExpanded(false);}
+{
+  let saved=null;
+  try {saved=localStorage.getItem(RAIL_KEY);}catch{}
+  root.classList.toggle('rail-collapsed',railCollapsed(saved));
+  paintRailToggle();
+}
+narrowRail.addEventListener('change',()=>{root.classList.remove('rail-open');paintRailToggle();});
+railToggle.onclick=()=>{
+  const expanded=!railExpanded();
+  if(!expanded&&customerRail.contains(document.activeElement))railToggle.focus();
+  setRailExpanded(expanded,true);
+};
+const railDrawerOpen=()=>narrowRail.matches&&root.classList.contains('rail-open');
+// On a phone the open rail covers the page; a tap beside it or Esc closes it.
+window.addEventListener('pointerdown',event=>{
+  if(railDrawerOpen()&&event.target instanceof Node&&!customerRail.contains(event.target)&&!railToggle.contains(event.target))setRailExpanded(false,true);
+},true);
+window.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||!railDrawerOpen()||event.defaultPrevented||document.querySelector('dialog[open]'))return;
+  event.preventDefault();setRailExpanded(false,true);railToggle.focus();
+});
 // A rail click that lands while a save is in flight (e.g. the blur it caused) is replayed once that save settles.
 function savesPending(){return !!pendingNodeTrack||!!hosted?.saving;}
 function whenSavesSettle(){return new Promise(resolve=>saveSettledWaiters.push(resolve));}
@@ -2788,6 +2834,50 @@ function browseStoryWhileSaving(event) {
   }
   return !!button&&['pointerdown','click'].includes(event.type);
 }
+// Two touch points zoom the canvas around their midpoint. Tracking starts on window so a second finger is seen
+// before any node or Hosted save handler reacts to it; the first finger's pending gesture is dropped uncommitted.
+const storyTouches=new Map();
+let pinch=null,touchSelection=null;
+function pinchPoints() {
+  const rect=viewport.getBoundingClientRect();
+  return [...storyTouches.values()].slice(0,2).map(point=>({x:point.x-rect.left,y:point.y-rect.top}));
+}
+function cancelDragForPinch() {
+  if(!drag)return;
+  if(gestureFrame!==null){cancelAnimationFrame(gestureFrame);gestureFrame=null;}
+  const gesture=drag;drag=null;
+  nodeLayer.querySelectorAll('.node-resize--active').forEach(h=>h.classList.remove('node-resize--active'));
+  clearDropPreview(gesture);
+  if(!gesture.moved||gesture.mode==='pan')return;
+  if(gesture.mode==='resize')data=gesture.before;
+  else if(touchSelection)({selected,selectedIds,openProjectId,inspectorHidden}=touchSelection);
+  render(true,false);
+}
+window.addEventListener('pointerdown',event=>{
+  if(event.pointerType!=='touch'||!(event.target instanceof Element)||!viewport.contains(event.target)||viewport.closest('[hidden]'))return;
+  storyTouches.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  if(storyTouches.size<2){touchSelection={selected,selectedIds:new Set(selectedIds),openProjectId,inspectorHidden};return;}
+  event.preventDefault();event.stopImmediatePropagation();
+  if(pinch)return;
+  cancelDragForPinch();
+  const [a,b]=pinchPoints();
+  pinch={a,b,camera:{x:camera.x,y:camera.y,zoom:camera.zoom}};skipPointerClick=true;
+},true);
+window.addEventListener('pointermove',event=>{
+  if(!storyTouches.has(event.pointerId))return;
+  storyTouches.set(event.pointerId,{x:event.clientX,y:event.clientY});
+  if(!pinch)return;
+  event.stopImmediatePropagation();
+  const [a,b]=pinchPoints();
+  Object.assign(camera,pinchCamera(pinch.camera,pinch.a,pinch.b,a,b,MIN_ZOOM,MAX_ZOOM));cameraChanged();
+},true);
+for(const type of ['pointerup','pointercancel'])window.addEventListener(type,event=>{
+  if(!storyTouches.delete(event.pointerId)||!pinch)return;
+  event.stopImmediatePropagation();skipPointerClick=true;
+  if(storyTouches.size<2)pinch=null;
+},true);
+// iOS Safari would otherwise zoom the whole page instead of the canvas.
+for(const type of ['gesturestart','gesturechange','gestureend'])viewport.addEventListener(type,event=>event.preventDefault(),{passive:false});
 viewport.addEventListener('pointerdown',event=>{
   if(event.button!==0||drag)return;
   const replayedSelection=pendingInlinePointer;pendingInlinePointer=false;
@@ -2991,10 +3081,10 @@ document.addEventListener('click',event=>{
   openProjectId=null;packageCreating=null;render(true);
 });
 function zoom(factor,x=viewport.clientWidth/2,y=viewport.clientHeight/2) {
-  const z=Math.max(0.15,Math.min(1.8,camera.zoom*factor)),r=z/camera.zoom;
+  const z=Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,camera.zoom*factor)),r=z/camera.zoom;
   camera.x=x-(x-camera.x)*r;camera.y=y-(y-camera.y)*r;camera.zoom=z;cameraChanged();
 }
-viewport.addEventListener('wheel',event=>{event.preventDefault();if(drag)return;const r=viewport.getBoundingClientRect();zoom(Math.exp(-event.deltaY*0.0015),event.clientX-r.left,event.clientY-r.top);},{passive:false});
+viewport.addEventListener('wheel',event=>{event.preventDefault();if(drag||pinch)return;const r=viewport.getBoundingClientRect();zoom(Math.exp(-event.deltaY*0.0015),event.clientX-r.left,event.clientY-r.top);},{passive:false});
 function fit() {
   const nodes=visibleGraph(displayGraph).nodes;
   if(!nodes.length){Object.assign(camera,DEFAULT_VIEWPORT);transform();return;}
@@ -3327,9 +3417,18 @@ $('#language-toggle').onclick=()=>{
   try {setLocale(getLocale()==='zh'?'en':'zh');}
   catch(error){notify(t('语言切换失败：{error}。',{error:error.message}),true);}
 };
+const storyFullscreen=$('#story-fullscreen');
+function paintStoryFullscreen(active=appFullscreen().isActive()) {
+  const label=active?'退出全屏':'全屏';
+  storyFullscreen.setAttribute('aria-pressed',String(active));
+  for(const attribute of ['title','aria-label']){storyFullscreen.setAttribute(attribute,t(label));storyFullscreen.setAttribute(`data-i18n-${attribute}`,label);}
+}
+storyFullscreen.onclick=()=>appFullscreen().toggle();
+appFullscreen().onChange(paintStoryFullscreen);
 subscribe(()=>{
   languageLayoutOnly=true;
   localize(document);
+  paintStoryFullscreen();
   if(contentView==='story')render(true,false,false);else renderNavigation();
   if(nodeEditor?.form.elements.title?.validity.customError)nodeEditor.form.elements.title.setCustomValidity(t('标题不能为空，输入已保留。'));
   if(inlineEdit?.inputs.title.validity.customError&&!inlineEdit.inputs.title.value.trim())inlineEdit.inputs.title.setCustomValidity(t('标题不能为空，请填写文字或按 Esc 取消编辑。'));
