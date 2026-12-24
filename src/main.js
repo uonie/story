@@ -1325,8 +1325,11 @@ function collapseNarrowRail() {if(narrowRail.matches&&root.classList.contains('r
   paintRailToggle();
 }
 narrowRail.addEventListener('change',()=>{root.classList.remove('rail-open');paintRailToggle();});
+// Act on the state the button shows: right after a breakpoint switch the media 'change' event has not run yet,
+// and reading the new layout would turn a click on "expand" into a collapse.
 railToggle.onclick=()=>{
-  const expanded=!railExpanded();
+  const expanded=railToggle.getAttribute('aria-expanded')!=='true';
+  if(!narrowRail.matches)root.classList.remove('rail-open');
   if(!expanded&&customerRail.contains(document.activeElement))railToggle.focus();
   setRailExpanded(expanded,true);
 };

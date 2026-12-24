@@ -465,11 +465,23 @@ async function zoomCanvasTo(zoom){
     area.dispatchEvent(new WheelEvent('wheel',{cancelable:true,deltaY:-Math.log(${zoom}/scale)/.0015,clientX:r.x+r.width/2,clientY:r.y+r.height/2}));
   })()`);
 }
+// The rail toggle has caught up with the current breakpoint (its media 'change' event runs on the next frame after a resize).
+const railSettled="(()=>{const t=document.querySelector('#rail-toggle'),r=document.documentElement.classList,narrow=matchMedia('(max-width: 760px)').matches;return !t||t.getAttribute('aria-expanded')===String(narrow?r.contains('rail-open'):!r.contains('rail-collapsed'))&&(narrow||!r.contains('rail-open'));})()";
 // On phones the workspace rail is a closed drawer; open it like a user before reaching one of its buttons.
 async function openRailDrawer(){
+  await poll(()=>evaluate(railSettled));
   if(await evaluate("document.querySelector('#rail-toggle')?.getAttribute('aria-expanded')!=='false'"))return;
   await evaluate("document.querySelector('#rail-toggle').click()");
   await poll(()=>evaluate("document.querySelector('#rail-toggle').getAttribute('aria-expanded')==='true'"));await sleep(260);
+}
+// Right after a viewport switch the toggle can still show the previous breakpoint's state; a click must act on what it shows,
+// so a stale "expand" on an expanded desktop rail never collapses it.
+async function checkRailToggleShownState(){
+  await poll(()=>evaluate(railSettled));
+  assert.equal(await evaluate("document.querySelector('#rail-toggle').getAttribute('aria-expanded')"),'true');
+  await evaluate("document.querySelector('#rail-toggle').setAttribute('aria-expanded','false');document.querySelector('#rail-toggle').click()");
+  assert.deepEqual(await evaluate("[document.querySelector('#rail-toggle').getAttribute('aria-expanded'),document.documentElement.classList.contains('rail-collapsed'),JSON.parse(localStorage.getItem('udon.rail.v1')||'{}').collapsed]"),['true',false,false]);
+  await sleep(260);
 }
 async function pointerClick(selector,count=1,modifiers=0){
   if(await evaluate(`!!document.querySelector(${JSON.stringify(selector)})?.closest('.rail')`))await openRailDrawer();
@@ -3397,6 +3409,7 @@ try{
   await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1000,deviceScaleFactor:1,mobile:false});
   await send('Page.navigate',{url});
   await poll(()=>evaluate("document.querySelectorAll('.node').length===15"));
+  await checkRailToggleShownState();
   if(wikiOnly){
     await reload(JSON.stringify(wikiBrowserFixture()),'#wiki-tab');
     await verifyWikiBrowser({send,evaluate,wait:expression=>poll(()=>evaluate(expression)),pointerClick,nativeDrop,key,fill,workspaceStored});

@@ -96,6 +96,10 @@ export function wikiBrowserFixture() {
   return validateWorkspace({version:2,view:'customer',activeCustomerId:customerId,customers:[primary,peer]});
 }
 
+// A viewport switch has reached the page: the breakpoint matches and the rail toggle shows the rail state for it.
+const breakpointApplied = width=>`(()=>{const narrow=matchMedia('(max-width: 760px)').matches,t=document.querySelector('#rail-toggle'),r=document.documentElement.classList;
+  return narrow===${width<=760}&&(!t||t.getAttribute('aria-expanded')===String(narrow?r.contains('rail-open'):!r.contains('rail-collapsed'))&&(narrow||!r.contains('rail-open')));})()`;
+
 export async function verifyWikiBrowser({send,evaluate,wait,pointerClick,nativeDrop,key,fill,workspaceStored}) {
   const dom = (selector,expression)=>evaluate(`(()=>{const el=document.querySelector(${q(selector)});return el&&(${expression});})()`);
   const visible = selector=>wait(`(()=>{const el=document.querySelector(${q(selector)});if(!el)return false;const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&!el.closest('[hidden]');})()`);
@@ -103,7 +107,7 @@ export async function verifyWikiBrowser({send,evaluate,wait,pointerClick,nativeD
   const pages = async()=>(await workspaceStored()).customers.find(c=>c.id===customerId).wikiPages;
   const getPage = async id=>(await pages()).find(p=>p.id===id);
   const order = async()=>(await pages()).map(p=>p.id);
-  const resize = (width,mobile=false)=>send('Emulation.setDeviceMetricsOverride',{width,height:mobile?844:960,deviceScaleFactor:1,mobile});
+  const resize = async(width,mobile=false)=>{ await send('Emulation.setDeviceMetricsOverride',{width,height:mobile?844:960,deviceScaleFactor:1,mobile}); await wait(breakpointApplied(width)); };
   const nav = async selector=>{ await visible(selector); await evaluate(`document.querySelector(${q(selector)}).scrollIntoView({block:'center'})`); await pointerClick(selector); };
   const heading = text=>wait(`document.querySelector(${q(readingTitle)})?.textContent===${q(text)}&&!document.querySelector('.wiki-reading').hidden`);
   const open = async(id,text)=>{ await nav(page(id)); await heading(text); };
@@ -1178,7 +1182,7 @@ export function legacyEventWorkspace() {
 
 // Legacy EVENT data (still stored with events/eventFolders) opens as tagged WIKI pages in the tree and calendar.
 export async function verifyLegacyEventPages({send,evaluate,wait,pointerClick,screenshot}) {
-  const resize = (width,mobile=false)=>send('Emulation.setDeviceMetricsOverride',{width,height:mobile?844:960,deviceScaleFactor:1,mobile});
+  const resize = async(width,mobile=false)=>{ await send('Emulation.setDeviceMetricsOverride',{width,height:mobile?844:960,deviceScaleFactor:1,mobile}); await wait(breakpointApplied(width)); };
   const heading = text=>wait(`document.querySelector(${q(readingTitle)})?.textContent===${q(text)}&&!document.querySelector('.wiki-reading').hidden`);
   const show = id=>evaluate(`(()=>{const host=document.querySelector('#wiki-host');
     host.querySelectorAll(':is(.wiki-fold,.wiki-dot-toggle)[aria-expanded=false]').forEach(b=>b.click());
