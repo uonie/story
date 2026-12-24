@@ -13,7 +13,7 @@
 .know-me[data-know-me-background="white"] :is(.know-me-scroll,.know-me-stage),.know-me-bg-white{background-color:#fff;background-image:none}
 .know-me[data-know-me-background="gray"] :is(.know-me-scroll,.know-me-stage),.know-me-bg-gray{background-color:#EEF1F5;background-image:none}
 .know-me[data-know-me-background="dots"] :is(.know-me-scroll,.know-me-stage),.know-me-bg-dots{background-color:#F7F9FC;background-image:radial-gradient(#DBE3ED .85px,transparent .85px);background-size:18px 18px}
-.know-me-bg-matrix{background-color:#f7f7f7;background-image:linear-gradient(to right,white 1px,transparent 1px),linear-gradient(to bottom,white 1px,transparent 1px);background-size:19px 19px}
+.know-me-bg-matrix{background-color:#f7f7f7;background-image:linear-gradient(to right,white 1px,transparent 1px),linear-gradient(to bottom,white 1px,transparent 1px);background-size:8px 8px}
 .know-me-background-tools{position:absolute;right:18px;bottom:15px;z-index:2;display:flex}
 .know-me-background-menu{position:absolute;bottom:calc(100% + 8px);right:0;min-width:min(184px,calc(100vw - 16px));width:max-content;max-width:calc(100vw - 16px);max-height:min(248px,50dvh);overflow:auto;padding:6px;border:1px solid #d5dde7;border-radius:8px;background:white;box-shadow:0 6px 20px #0f172a12;z-index:3}
 .know-me-background-menu:not([hidden]){display:flex;flex-direction:column;gap:3px}
@@ -38,7 +38,10 @@
 .know-me .know-me-color:hover{border-color:#64748b}
 .know-me-color::after{content:"";position:absolute;inset:0 -6px}
 .know-me .know-me-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;border:0;border-radius:0 0 7px 0;background:transparent;padding:0;cursor:nwse-resize;touch-action:none}
-.know-me-resize::after{content:"";position:absolute;right:3px;bottom:3px;width:7px;height:7px;border-right:2px solid #94a3b8;border-bottom:2px solid #94a3b8;opacity:.5}
+.know-me-resize::after{content:"";position:absolute;right:3px;bottom:3px;width:7px;height:7px;border-right:2px solid #94a3b8;border-bottom:2px solid #94a3b8;opacity:0;transition:opacity .12s}
+.know-me .know-me-resize:hover::after,.know-me-manipulating .know-me-resize:focus::after,.know-me.know-me-keyboard .know-me-resize:focus-visible::after{opacity:1}
+.know-me-card{transition:left .16s ease,top .16s ease}
+.know-me-manipulating .know-me-card:focus-within{transition:none}
 .know-me-manipulating,.know-me-manipulating *{user-select:none}
 .know-me-palette-dialog{position:fixed;inset:0;width:min(380px,calc(100vw - 32px));max-height:calc(100dvh - 32px);margin:auto;padding:14px;border:1px solid #cbd5e1;border-radius:8px;background:white;color:#64748b;overflow:auto}
 .know-me-palette-dialog::backdrop{background:#14213950}
@@ -49,7 +52,8 @@
 .know-me-palette button span{visibility:hidden;font-size:10px}
 .know-me-palette button[aria-pressed=true]{outline:2px solid #2563eb;outline-offset:1px}
 .know-me-palette button[aria-pressed=true] span{visibility:visible}
-@media(any-hover:none){.know-me .know-me-delete{opacity:1;pointer-events:auto}}
+@media(any-hover:none){.know-me .know-me-delete{opacity:1;pointer-events:auto}.know-me-resize::after{opacity:.5}}
+@media(prefers-reduced-motion:reduce){.know-me-card,.know-me-resize::after{transition:none}}
 @media(max-width:760px){.know-me-scroll{padding:12px}.know-me-background-tools{right:10px;bottom:10px}}
 .know-me.is-readonly [hidden]{display:none!important}
 .know-me.is-readonly .know-me-title[readonly]{touch-action:auto;user-select:text}

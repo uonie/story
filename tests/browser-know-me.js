@@ -78,7 +78,7 @@ const fill = async (selector,value)=>{
 const state = ()=>evaluate('fixtureState.customers[fixtureState.active]');
 async function noOverlap() {
   assert.deepEqual(await evaluate(`(()=>{const boxes=[...document.querySelectorAll('.know-me-card,.know-me-add:not([hidden])')].map(el=>({id:el.dataset.knowMeId||'add',r:el.getBoundingClientRect()})),hits=[];for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const a=boxes[i].r,b=boxes[j].r;if(a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top)hits.push([boxes[i].id,boxes[j].id]);}return hits;})()`),[]);
-  assert.equal(await evaluate(`(()=>{const style=getComputedStyle(document.querySelector('.know-me-stage'));return style.backgroundColor==='rgb(247, 247, 247)'&&style.backgroundSize.split(',').every(value=>value.trim()==='19px 19px')&&style.backgroundPosition.split(',').every(value=>value.trim()==='0px 0px')&&style.backgroundImage.includes('rgb(255, 255, 255)');})()`),true,'lighter gray/white 19px matrix remains unchanged');
+  assert.equal(await evaluate(`(()=>{const style=getComputedStyle(document.querySelector('.know-me-stage'));return style.backgroundColor==='rgb(247, 247, 247)'&&style.backgroundSize.split(',').every(value=>value.trim()==='8px 8px')&&style.backgroundPosition.split(',').every(value=>value.trim()==='0px 0px')&&style.backgroundImage.includes('rgb(255, 255, 255)');})()`),true,'lighter gray/white matrix follows the 8px card lattice');
 }
 async function visualDetails() {
   assert.deepEqual(await evaluate(`(()=>{const add=document.querySelector('.know-me-add'),a=add.getBoundingClientRect(),p=add.querySelector('path').getBoundingClientRect();return[Math.abs((a.left+a.right-p.left-p.right)/2),Math.abs((a.top+a.bottom-p.top-p.bottom)/2)];})()`),[0,0],'actual plus strokes are centered on both axes');
@@ -354,6 +354,8 @@ try {
     if(data.method==='Runtime.exceptionThrown')browserErrors.push(data.params.exceptionDetails.exception?.description||data.params.exceptionDetails.text);
   });
   await send('Runtime.enable'); await send('Page.enable');
+  // Geometry assertions read final positions, so skip the decorative slide animation.
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   await checkScrollbars();
   await checkMixedSpacing();
   await send('Emulation.setDeviceMetricsOverride',{width:1050,height:780,deviceScaleFactor:1,mobile:false});
@@ -366,7 +368,7 @@ try {
   let cards=await state(); assert.equal(cards.length,1); assert.equal(cards[0].title,''); assert.equal(cards[0].content,'');
   const first=cards[0].id, firstSelector=`[data-know-me-id="${first}"]`;
   assert.equal(cards[0].height,120);
-  assert.equal(await evaluate(`document.querySelector('${firstSelector} textarea').getBoundingClientRect().height`),80);
+  assert.equal(await evaluate(`document.querySelector('${firstSelector} textarea').getBoundingClientRect().height`),86,'content reaches the card bottom border');
   assert.deepEqual(await evaluate(`(()=>{const title=document.querySelector('${firstSelector} input'),content=document.querySelector('${firstSelector} textarea');return[title.readOnly,content.readOnly,title.placeholder,content.placeholder,content.rows,document.querySelector('.know-me-move')];})()`),[true,true,'Title','Content',3,null]);
   await mouseClick('.know-me-stage');
   const decoration = selector=>evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)}),r=el.getBoundingClientRect(),s=getComputedStyle(el);return {width:r.width,height:r.height,background:s.backgroundColor,border:s.border,outline:s.outline,shadow:s.boxShadow,transform:s.transform,radius:s.borderRadius};})()`);
@@ -465,14 +467,24 @@ try {
   await send('Emulation.setDeviceMetricsOverride',{width:1050,height:780,deviceScaleFactor:1,mobile:false}); await sleep(500);
   assert.deepEqual(await state(),beforeNarrow); assert.equal(await evaluate('saveCalls'),beforeNarrowSaves); await noOverlap();
   assert.equal(await evaluate(`parseFloat(document.querySelector('${thirdSelector}').style.left)`),464,'wide screen restores saved placement');
-  await drag(`${secondSelector} input`,247-cards[1].x,-cards[1].y);
-  cards=await state(); assert.equal(cards[1].x,247); assert.equal(cards[1].y,0);
-  assert.equal(await evaluate(`(()=>{const r=document.querySelector('${secondSelector}').getBoundingClientRect(),s=document.querySelector('.know-me-stage').getBoundingClientRect();return (r.left-s.left)%19===0&&(r.top-s.top)%19===0;})()`),true,'manual dragging still snaps to the visible grid origin');
-  await drag(`${thirdSelector} input`,-cards[2].x,190-cards[2].y);
-  cards=await state(); assert.equal(cards[2].x,0); assert.equal(cards[2].y,190); await noOverlap();
+  await drag(`${secondSelector} input`,248-cards[1].x,-cards[1].y);
+  cards=await state(); assert.equal(cards[1].x,248); assert.equal(cards[1].y,0);
+  assert.equal(await evaluate(`(()=>{const r=document.querySelector('${secondSelector}').getBoundingClientRect(),s=document.querySelector('.know-me-stage').getBoundingClientRect();return (r.left-s.left)%8===0&&(r.top-s.top)%8===0;})()`),true,'manual dragging still snaps to the visible grid origin');
+  await drag(`${thirdSelector} input`,-cards[2].x,192-cards[2].y);
+  cards=await state(); assert.equal(cards[2].x,0); assert.equal(cards[2].y,192); await noOverlap();
   await drag(`${firstSelector} [data-know-me-action="resize"]`,80,64);
   cards=await state(); assert.equal(cards[0].width,304); assert.equal(cards[0].height,200); await noOverlap();
-  assert.equal(await evaluate(`document.querySelector('${firstSelector} textarea').getBoundingClientRect().height`),160,'manual height expands the directly editable area');
+  assert.equal(await evaluate(`document.querySelector('${firstSelector} textarea').getBoundingClientRect().height`),166,'manual height expands the directly editable area');
+  assert.equal(await evaluate(`(()=>{const card=document.querySelector('${firstSelector}'),r=card.getBoundingClientRect(),c=card.querySelector('textarea').getBoundingClientRect();return r.bottom-parseFloat(getComputedStyle(card).borderBottomWidth)-c.bottom;})()`),0,'content fills the card down to its border without a white strip');
+  const handleOpacity=()=>evaluate(`getComputedStyle(document.querySelector('${firstSelector} [data-know-me-action="resize"]'),'::after').opacity`);
+  const titlePoint=await evaluate(`(()=>{const r=document.querySelector('${firstSelector} input').getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+  await send('Input.dispatchMouseEvent',{type:'mouseMoved',...titlePoint});
+  assert.equal(await handleOpacity(),'0','resize affordance is hidden away from the corner');
+  const cornerPoint=await evaluate(`(()=>{const r=document.querySelector('${firstSelector} [data-know-me-action="resize"]').getBoundingClientRect();return{x:r.right-3,y:r.bottom-3};})()`);
+  await send('Input.dispatchMouseEvent',{type:'mouseMoved',...cornerPoint});
+  assert.equal(await handleOpacity(),'1','resize affordance appears at the bottom-right corner');
+  await screenshot('know-me-resize-corner-hover.png');
+  await send('Input.dispatchMouseEvent',{type:'mouseMoved',...titlePoint});
   const beforeCancel=await state();
   const cancelPoint=await evaluate(`(()=>{const el=document.querySelector('${firstSelector} [data-know-me-action="resize"]'),r=el.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};})()`);
   await send('Input.dispatchMouseEvent',{type:'mouseMoved',...cancelPoint});
@@ -482,7 +494,7 @@ try {
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:cancelPoint.x+16,y:cancelPoint.y+16,button:'left',clickCount:1});
   assert.deepEqual(await state(),beforeCancel); assert.equal(await evaluate('module.hasDraft()'),false);
   await evaluate(`document.querySelector('${secondSelector} input').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowRight',shiftKey:true}))`);
-  assert.equal((await state())[1].x,323); await noOverlap(); await visualDetails(); await screenshot('know-me-corrected-desktop.png');
+  assert.equal((await state())[1].x,280); await noOverlap(); await visualDetails(); await screenshot('know-me-corrected-desktop.png');
   await fill(`${firstSelector} textarea`,Array.from({length:50},(_,i)=>`long content line ${i}`).join('\n'));
   await sleep(450); cards=await state(); assert(cards[0].height>=1040); await noOverlap();
   assert.equal(await evaluate(`(()=>{const el=document.querySelector('${firstSelector} textarea'),r=el.getBoundingClientRect(),card=el.closest('article').getBoundingClientRect();return el.scrollHeight<=el.clientHeight&&r.bottom<=card.bottom;})()`),true);
@@ -616,7 +628,7 @@ try {
   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[touchPoint]});
   await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:touchPoint.x+48,y:touchPoint.y+80}]});
   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  cards=await state(); assert.equal(cards[0].x,57); assert.equal(cards[0].y,76); await noOverlap(); await visualDetails(); await screenshot('know-me-corrected-mobile.png');
+  cards=await state(); assert.equal(cards[0].x,48); assert.equal(cards[0].y,80); await noOverlap(); await visualDetails(); await screenshot('know-me-corrected-mobile.png');
   await fill('.know-me-content','\n'.repeat(10000)); await sleep(450);
   cards=await state(); assert(cards[0].height>=200040&&cards[0].height<=200080,'all 10000 newlines fit the valid maximum height');
   assert.equal(await evaluate('!module.isDirty()&&document.querySelector("textarea").scrollHeight<=document.querySelector("textarea").clientHeight'),true);
