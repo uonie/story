@@ -17,6 +17,7 @@ import { afterSave, fitSaveTip, placeSaveTip, SAVE_FAILED } from './save-result.
 import { BUILD_VERSION } from './build-info.js';
 import { adaptSharedCustomer } from './shared-adapter.js';
 import { appFullscreen, FULLSCREEN_ICON } from './fullscreen.js';
+import { homeNotice } from './home-notice.js';
 import { MIN_ZOOM, MAX_ZOOM, RAIL_KEY, pinchCamera, railCollapsed } from './touch-gestures.js';
 
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -144,6 +145,7 @@ app.innerHTML = `
     <div class="main-tabs color-tabs" role="tablist" ${attr('aria-label','个人工作台')} hidden>${mainTabs.map(({id,panel,label,title,inDesign})=>`<button id="${id}" role="tab" aria-selected="false" aria-controls="${panel}" tabindex="-1" ${title?attr('title',title):''}><span lang="en">${label}</span>${inDesign?'<small class="tab-design" lang="en">(in-design)</small>':''}</button>`).join('')}</div>
     <div id="save-banner" class="save-banner" role="alert" hidden></div>
     <div class="view-content">${hosted?'<p id="share-loading" class="share-loading" role="status" hidden></p>':''}<div id="home-page">
+      ${hosted?homeNotice():''}
       <section class="home-overview" aria-labelledby="home-overview-title"><h2 id="home-overview-title">${ui('home.overview')}</h2><p>${ui('home.dashboard.scope')}</p><div id="home-workspace-summary" role="group" ${attr('aria-label','home.summary')}></div></section>
       <div class="home-actions">
         <button id="restore-backup" type="button" aria-haspopup="dialog" aria-controls="confirm-dialog">${ui('import.restore')}</button><input id="restore-file" type="file" accept=".json,application/json" hidden>
@@ -189,7 +191,7 @@ if(hosted){
     <h2 id="approval-title">${ui('account.userManagement')}</h2><p data-user-status role="status"></p>
     <section data-users><div class="user-management-toolbar" data-user-toolbar><input type="search" data-user-search maxlength="64" autocomplete="off" spellcheck="false" ${attr('placeholder','account.users.search')} ${attr('aria-label','account.users.search')}>
       <div class="user-management-filters" role="group" ${attr('aria-label','account.users.filter')}><button type="button" data-user-filter="all" aria-pressed="true">${ui('account.users.filter.all')}</button><button type="button" data-user-filter="pending" aria-pressed="false">${ui('account.users.filter.pending')}<span data-user-pending-count hidden></span></button><button type="button" data-user-filter="disabled" aria-pressed="false">${ui('account.users.filter.disabled')}</button><button type="button" data-user-filter="admin" aria-pressed="false">${ui('account.users.filter.admin')}</button></div></div>
-      <div class="user-management-scroll" data-user-scroll><div class="user-management-head" aria-hidden="true"><span>${ui('account.users.username')}</span><span>${ui('account.users.remark')}</span><span>${ui('account.users.role')}</span><span>${ui('account.users.status')}</span><span class="user-head-count" ${attr('title','account.users.workspaces')}>${ui('account.users.workspaces')}</span><span class="user-head-count">TRACK</span><span class="user-head-count">NOTE</span><span class="user-head-count">WIKI</span><span class="user-head-count">ARCH</span><span class="user-head-shared-in" ${attr('title','account.users.sharedIn')}>↘${ui('account.users.sharedIn')}</span><span class="user-head-counts">${ui('account.users.counts')}</span><span>${ui('account.users.joined')}</span><span>${ui('account.users.actions')}</span></div>
+      <div class="user-management-scroll" data-user-scroll><div class="user-management-head" aria-hidden="true"><span>${ui('account.users.username')}</span><span>${ui('account.users.remark')}</span><span>${ui('account.users.role')}</span><span>${ui('account.users.status')}</span><span class="user-head-count" ${attr('title','account.users.workspaces')}>${ui('account.users.workspaces')}</span><span class="user-head-count">TRACK</span><span class="user-head-count">NOTE</span><span class="user-head-count">WIKI</span><span class="user-head-count">ARCH</span><span class="user-head-count" ${attr('title','account.users.sharedIn')}>${ui('account.users.sharedIn')}</span><span class="user-head-counts">${ui('account.users.counts')}</span><span>${ui('account.users.joined')}</span><span>${ui('account.users.actions')}</span></div>
       <ul class="user-management-list"></ul><p class="user-management-more" data-user-more hidden></p><div data-user-sentinel></div></div></section>
     <section data-user-delete hidden><h3></h3><div data-user-delete-first><p>${ui('account.management.deletePrompt')}</p>
       <button type="button" data-user-continue>${ui('account.management.continue')}</button></div>

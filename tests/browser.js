@@ -623,6 +623,7 @@ async function checkCustomerExport(){
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(nav(customer.id))}).textContent`),customer.shortcut);
     assert.deepEqual(await railStyle(nav(customer.id)),home,'the selected customer uses exactly the HOME fill, text and visible strip');
     assert(await evaluate("['#home-confidential','#export','#import'].every(sel=>document.querySelector(sel).hidden)&&document.documentElement.scrollWidth<=innerWidth"));
+    assert.equal(await evaluate("document.querySelector('.home-notice')"),null,'local mode has no sharing, so the hosted confidentiality notice is absent');
     assert(await evaluate("!document.querySelector('#customer-share')"),'local mode has no customer sharing entry');
     assert.deepEqual(await evaluate(`(()=>{
       const backup=document.querySelector('#customer-export');return [backup.textContent,backup.getAttribute('aria-label')];

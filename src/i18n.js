@@ -7,10 +7,11 @@ import customerImportMessages from './customer-import-messages.js';
 import wikiMessages from './wiki-messages.js';
 import shareMessages from './share-messages.js';
 import userManagementMessages from './user-management-messages.js';
+import homeNoticeMessages from './home-notice-messages.js';
 
 export const LANGUAGE_STORAGE_KEY='udon.language.v1';
 const messages={};
-for(const dictionary of [focusMessages,coreMessages,knowMeMessages,accountMessages,architectureMessages,customerImportMessages,wikiMessages,shareMessages,userManagementMessages])for(const [key,value]of Object.entries(dictionary)){
+for(const dictionary of [focusMessages,coreMessages,knowMeMessages,accountMessages,architectureMessages,customerImportMessages,wikiMessages,shareMessages,userManagementMessages,homeNoticeMessages])for(const [key,value]of Object.entries(dictionary)){
   if(Object.hasOwn(messages,key)&&JSON.stringify(messages[key])!==JSON.stringify(value))throw new Error(`Conflicting UI translation: ${key}`);
   messages[key]=value;
 }

@@ -6,11 +6,13 @@ import knowMe from '../src/know-me-messages.js';
 import architecture from '../src/architecture-messages.js';
 import customerImport from '../src/customer-import-messages.js';
 import wiki from '../src/wiki-messages.js';
+import homeNoticeMessages from '../src/home-notice-messages.js';
+import {homeNotice} from '../src/home-notice.js';
 import {getLocale,setLocale,t,ui,attr,subscribe,LANGUAGE_STORAGE_KEY} from '../src/i18n.js';
 
 test('both dictionaries preserve every placeholder and agree on shared messages',()=>{
   const messages={};
-  for(const dictionary of [focus,core,knowMe,architecture,customerImport,wiki])for(const [key,value]of Object.entries(dictionary)){
+  for(const dictionary of [focus,core,knowMe,architecture,customerImport,wiki,homeNoticeMessages])for(const [key,value]of Object.entries(dictionary)){
     const parameters=text=>[...text.matchAll(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g)].map(match=>match[1]).sort();
     assert.deepEqual(parameters(typeof value==='object'?value.en:value),parameters(typeof value==='object'?value.zh:key),key);
     if(Object.hasOwn(messages,key))assert.deepEqual(value,messages[key],key);
@@ -60,4 +62,25 @@ test('only marked UI text translates and nested UI parameters do not translate u
   assert.equal(t('工作区故事'),'Story');
   assert.equal(t('打开当前工作区项目专注'),'打开当前工作区事项');
   assert.equal(t('＋ 新增 Sprints'),'＋事项');
+});
+
+test('the HOME confidentiality notice is complete in both languages and names the real share buttons',()=>{
+  const keys=Object.keys(homeNoticeMessages);
+  for(const key of keys){
+    assert.match(key,/^home\.notice\./,key);
+    assert.ok(homeNoticeMessages[key].zh?.trim()&&homeNoticeMessages[key].en?.trim(),key);
+  }
+  const html=homeNotice(),used=[...html.matchAll(/data-i18n(?:-[a-z-]+)?="([^"]+)"/g)].map(match=>match[1]);
+  for(const key of used.filter(key=>key.startsWith('home.notice.')))assert.ok(keys.includes(key),key);
+  for(const key of keys)assert.ok(used.includes(key),`${key} is rendered`);
+  assert.match(html,/role="note"/);
+  assert.match(html,/home-notice-flow/);
+  assert.doesNotMatch(html,/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u,'icons are SVG, not emoji');
+  try {
+    for(const locale of ['zh','en']){
+      setLocale(locale);
+      const shared=t('home.notice.sharedText',{share:{key:'share.button'},accept:{key:'share.accept'}});
+      assert.ok(shared.includes(t('share.button'))&&shared.includes(t('share.accept')),locale);
+    }
+  } finally {setLocale('zh');}
 });

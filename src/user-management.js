@@ -103,6 +103,24 @@ export function attachUserManagement(app, privateRequest, canManage, onError) {
     setText(element,key);return element;
   }
 
+  // [slot, action, label, danger, disabled reason]; a null reason means the action is available.
+  function slots(user) {
+    const owner = user.isOwner, admin = user.role === 'admin', pending = user.status === 'pending';
+    const locked = owner ? 'account.users.reasonOwnerRow' : admin ? 'account.users.reasonRevokeFirst' : null;
+    const access = pending ? ['approve','account.approve'] : user.status === 'approved' ? ['disable','account.management.disable'] :
+      user.status === 'disabled' ? ['enable','account.users.enable'] : ['approve','account.approve'];
+    const accessReason = locked ?? (!user.canManage ? 'account.users.reasonNoAccess' :
+      user.status === 'rejected' ? 'account.users.reasonRejected' : null);
+    const roleAction = admin ? 'revoke' : 'promote';
+    const roleReason = (admin ? user.canRevoke : user.canPromote) ? null : !state.owner ? 'account.users.reasonOwnerOnly' :
+      owner ? 'account.users.reasonOwnerRow' : admin ? 'account.users.reasonNoAccess' : 'account.users.reasonNotApproved';
+    const remove = pending && !admin ? ['reject','account.reject'] : ['delete','account.users.delete'];
+    const removeReason = locked ?? (!user.canManage ? 'account.users.reasonNoAccess' :
+      pending ? null : user.canDelete ? null : 'account.users.hasData');
+    return [['access',...access,false,accessReason],['role',roleAction,`account.users.${roleAction}`,admin,roleReason],
+      ['remove',...remove,true,removeReason]];
+  }
+
   function row(user) {
     const item = document.createElement('li');
     item.dataset.userId = user.id;item.dataset.userStatus = user.status;item.dataset.userRole = user.isOwner ? 'owner' : user.role;
@@ -126,30 +144,25 @@ export function attachUserManagement(app, privateRequest, canManage, onError) {
     const params = Object.fromEntries(COUNTS.map(name => [name,Number.isInteger(user[name]) ? user[name] : '–']));
     const combined = cell('counts');combined.textContent = COUNTS.map(name => params[name]).join(' · ');
     const titleText = t('account.users.countsTitle',params);
-    for (const element of [...counts,combined]) element.title = titleText;
-    // Read-only and visually apart from the owned counts: accepted workspaces other users share with this user.
+    for (const element of counts) element.title = titleText;
     const sharedValue = Number.isInteger(user.sharedIn) ? user.sharedIn : null;
-    const sharedTitle = t('account.users.sharedInTitle',{count:sharedValue ?? '–'});
-    const shared = cell('shared-in');shared.textContent = sharedValue ?? '–';shared.title = sharedTitle;
+    const shared = cell('count user-cell-shared-in');shared.textContent = sharedValue ?? '–';
+    shared.title = t('account.users.sharedInTitle',{count:sharedValue ?? '–'});
     if (!sharedValue) shared.classList.add('zero');
-    if (sharedValue !== null) {
-      const badge = document.createElement('span');badge.className = 'user-shared-badge';badge.textContent = `↘${sharedValue}`;
-      badge.title = sharedTitle;if (!sharedValue) badge.classList.add('zero');combined.append(' ',badge);
-    }
+    combined.textContent += ` · ${sharedValue ?? '–'}`;
+    combined.title = `${titleText} · ${t('account.users.sharedIn')} ${sharedValue ?? '–'}`;
+    combined.setAttribute('aria-label',combined.title);
     const joined = cell('joined');joined.textContent = String(user.createdAt ?? '').slice(0,10);
+    // Every row renders the same three slots so the columns stay aligned; unavailable actions stay as greyed placeholders.
     const actions = cell('actions');
-    if (user.isOwner) actions.append(cell('owner-mark','account.users.owner'));
-    else if (user.role === 'admin') { if (user.canRevoke) actions.append(button('revoke','account.users.revoke',true)); }
-    else if (user.canManage) {
-      if (user.status === 'pending') actions.append(button('approve','account.approve'),button('reject','account.reject',true));
-      if (user.status === 'approved') actions.append(button('disable','account.management.disable'));
-      if (user.status === 'disabled') actions.append(button('enable','account.users.enable'));
-      if (user.canPromote) actions.append(button('promote','account.users.promote'));
-      if (user.status !== 'pending') {
-        if (user.canDelete) actions.append(button('delete','account.users.delete',true));
-        else { const note = cell('no-delete');note.textContent = '—';note.title = t('account.users.hasData');note.setAttribute('aria-label',note.title);actions.append(note); }
+    actions.append(...slots(user).map(([slot,action,key,danger,reason]) => {
+      const element = button(action,key,danger);element.dataset.slot = slot;
+      if (reason) {
+        const why = t(reason);
+        element.setAttribute('aria-disabled','true');element.title = why;element.setAttribute('aria-label',`${t(key)}: ${why}`);
       }
-    }
+      return element;
+    }));
     item.append(name,remark,role,status,...counts,shared,combined,joined,actions);
     return item;
   }
@@ -255,7 +268,7 @@ export function attachUserManagement(app, privateRequest, canManage, onError) {
   list.addEventListener('click',event => {
     const control = event.target.closest('button[data-user-action]'), item = control?.closest('li');
     const user = item && state.users.get(item.dataset.userId);
-    if (!user || busy) return;
+    if (!user || busy || control.getAttribute('aria-disabled') === 'true') return;
     const action = control.dataset.userAction;
     resetConfirm(control);
     if (action === 'remark') return startEdit(item,user);

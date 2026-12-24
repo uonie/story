@@ -4,6 +4,7 @@ await mkdir('dist/src/vendor',{recursive:true});
 await mkdir('dist/src/brand',{recursive:true});
 await copyFile('src/user-management.js','dist/src/user-management.js');
 await copyFile('src/user-management-messages.js','dist/src/user-management-messages.js');
+for (const name of ['home-notice','home-notice-messages']) await copyFile(`src/${name}.js`,`dist/src/${name}.js`);
 for (const name of ['customer-import','customer-import-model','customer-import-messages',
   'customer-sharing','shared-adapter','share-modules','share-messages',
   'wiki','wiki-calendar','wiki-model','wiki-messages','wiki-references','wiki-markdown','wiki-editor','wiki-mailto','wiki-migrate']) {
