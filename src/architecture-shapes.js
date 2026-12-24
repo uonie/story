@@ -2,7 +2,7 @@
 // path(w,h) is drawn at default size; the X6 adapter rescales it on resize.
 import { getLocale } from './i18n.js';
 const S={};const GROUPS=[['General','通用'],['Basic','基础'],['Arrows','箭头'],['Flowchart','流程图'],['Containers','容器'],['Cloud','云']];
-const DEF_STYLE={fill:'#FFFFFF',stroke:'#091F2C',sw:1.5,dash:'',fs:13,fc:'#091F2C',fw:400};
+const DEF_STYLE={fill:'#FFFFFF',stroke:'#091F2C',sw:1,dash:'',fs:12,fc:'#091F2C',fw:400};
 function def(group,kind,zh,en,w,h,path,o){S[kind]=Object.assign({group,kind,n:[zh,en],w,h,path},o||{});}
 const P=(pts)=>(w,h)=>'M'+pts.map(([x,y])=>`${+(x*w).toFixed(2)} ${+(y*h).toFixed(2)}`).join(' L')+' Z';
 const rect=(w,h)=>`M0 0 H${w} V${h} H0 Z`;
@@ -60,8 +60,9 @@ def('Flowchart','fc.offpage','跨页','Off-page',60,60,P([[0,0],[1,0],[1,.6],[.5
 def('Flowchart','fc.delay','延迟','Delay',100,60,(w,h)=>`M0 0 H${w*.6} A${w*.4} ${h/2} 0 0 1 ${w*.6} ${h} H0 Z`);
 def('Flowchart','fc.database','数据库','Database',80,90,cyl,{deco:cylDeco});
 def('Flowchart','fc.display','显示','Display',120,60,(w,h)=>`M0 ${h/2} L${w*.15} 0 H${w*.8} A${w*.2} ${h/2} 0 0 1 ${w*.8} ${h} H${w*.15} Z`);
-// Containers — rank enforces region > az > vnet > subnet nesting
-const CT=(kind,zh,en,stroke,dash,fill,icon,rank)=>def('Containers',kind,zh,en,320,220,(w,h)=>rr(w,h,10),{ct:1,icon,rank,style:{fill,stroke,dash,sw:1.5,fc:stroke,fw:600}});
+// Containers — rank enforces region > az > vnet > subnet nesting. Drawn as React Flow-style dashed zones;
+// the editor tints an unset fill with the zone colour at 5%.
+const CT=(kind,zh,en,stroke,dash,fill,icon,rank)=>def('Containers',kind,zh,en,320,220,(w,h)=>rr(w,h,14),{ct:1,icon,rank,style:{fill,stroke,dash:'6 4',sw:1.5,fs:11,fc:stroke,fw:600}});
 CT('ct.region','区域 Region','Region','#0078D4','8 4','#FFFFFF','globe',0);
 CT('ct.az','可用区 AZ','Availability zone','#07641D','4 4','#FFFFFF','az',1);
 CT('ct.vnet','虚拟网络 VNet','Virtual network','#8661C5','','#F4F3F5','vnet',2);
@@ -91,7 +92,9 @@ subnet:'M4 4h16v16H4z M4 12h16 M12 4v16',az:'M4 8l8-5 8 5v8l-8 5-8-5z',rg:'M3 6h
 nat:'M4 12h10 M10 8l4 4-4 4 M18 4v16',vpn:'M6 11V8a6 6 0 0 1 12 0v3 M4 11h16v10H4z',
 search:'M4 10a6 6 0 1 0 12 0a6 6 0 1 0-12 0 M15 15l6 6',stream:'M2 8c4-4 6 4 10 0s6 4 10 0 M2 16c4-4 6 4 10 0s6 4 10 0',
 log:'M5 3h10l4 4v14H5z M8 9h8 M8 13h8 M8 17h5',web:'M3 4h18v16H3z M3 8h18 M6 6h.01 M8.5 6h.01'};
-const TILE=(kind,zh,en,glyph,color,bg)=>def('Cloud',kind,zh,en,64,64,(w,h)=>rr(w,h,8),{tile:1,glyph,lbl:'below',style:{fill:bg,stroke:color,sw:1.5}});
+// Cloud tiles are React Flow-style service cards: white card, light border, the colour fills the icon square.
+// Wide tiles lay out icon + title inside; square (legacy 64x64) tiles keep the caption below.
+const TILE=(kind,zh,en,glyph,color)=>def('Cloud',kind,zh,en,170,48,(w,h)=>rr(w,h,6),{tile:1,glyph,lbl:'below',style:{fill:'#FFFFFF',stroke:color,sw:1,fs:12,fw:600}});
 [['cloud.vm','虚拟机','VM','vm','#0078D4','#F4F3F5'],['cloud.container','容器服务','Container','container','#0078D4','#F4F3F5'],['cloud.k8s','Kubernetes','Kubernetes','k8s','#2A446F','#F4F3F5'],['cloud.fn','函数','Function','fn','#FF5C39','#FFF8F3'],
 ['cloud.app','应用服务','App service','web','#0078D4','#F4F3F5'],['cloud.db','数据库','Database','db','#07641D','#FFFFFF'],['cloud.cache','缓存','Cache','cache','#07641D','#FFFFFF'],['cloud.storage','对象存储','Object storage','bucket','#07641D','#FFFFFF'],
 ['cloud.queue','消息队列','Queue','queue','#8661C5','#F4F3F5'],['cloud.bus','事件总线','Event bus','bus','#8661C5','#F4F3F5'],['cloud.stream','数据流','Stream','stream','#8661C5','#F4F3F5'],['cloud.lb','负载均衡','Load balancer','lb','#F4364C','#FFF8F3'],
@@ -100,8 +103,8 @@ const TILE=(kind,zh,en,glyph,color,bg)=>def('Cloud',kind,zh,en,64,64,(w,h)=>rr(w
 ['cloud.monitor','监控','Monitoring','monitor','#8C8279','#F4F3F5'],['cloud.log','日志','Logs','log','#8C8279','#F4F3F5'],['cloud.search','搜索','Search','search','#8C8279','#F4F3F5'],['cloud.ai','AI 服务','AI service','ai','#8661C5','#F4F3F5'],
 ['cloud.users','用户','Users','users','#091F2C','#FFFFFF'],['cloud.mobile','移动端','Mobile client','mobile','#091F2C','#FFFFFF'],['cloud.internet','互联网','Internet','globe','#091F2C','#FFFFFF'],['cloud.onprem','本地服务器','On-prem server','building','#091F2C','#FFFFFF']
 ].forEach(a=>TILE(...a));
-def('Cloud','cloud.app1','服务（v1 卡片）','Service (v1 card)',196,100,(w,h)=>rr(w,h,10),{card:1,glyph:'web',hide:1,style:{fill:'#FFFFFF',stroke:'#0078D4',sw:1.5}});
-def('Cloud','cloud.db1','数据库（v1 卡片）','Database (v1 card)',196,100,(w,h)=>rr(w,h,10),{card:1,glyph:'db',hide:1,style:{fill:'#FFFFFF',stroke:'#07641D',sw:1.5}});
+def('Cloud','cloud.app1','服务（v1 卡片）','Service (v1 card)',196,100,(w,h)=>rr(w,h,6),{card:1,glyph:'web',hide:1,style:{fill:'#FFFFFF',stroke:'#0078D4',sw:1,fs:12,fw:600}});
+def('Cloud','cloud.db1','数据库（v1 卡片）','Database (v1 card)',196,100,(w,h)=>rr(w,h,6),{card:1,glyph:'db',hide:1,style:{fill:'#FFFFFF',stroke:'#07641D',sw:1,fs:12,fw:600}});
 export const shapeName=kind=>S[kind]?S[kind].n[getLocale()==='en'?1:0]:kind;
 export const shapeText=kind=>S[kind]?.txt?.[getLocale()==='en'?1:0]||'';
 export { S as SHAPES, GROUPS, DEF_STYLE, GLYPH };

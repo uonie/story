@@ -444,7 +444,7 @@ export async function checkArchitectureColors({evaluate}) {
   assert.equal(result.fillPressed,'#FFFFFF','default fill is a palette colour');
   assert.equal(result.fillNone,true,'Fill offers None');
   assert.equal(result.defaultCustom,'false','defaults never show as Custom');
-  assert.deepEqual(result.defaults,['#091F2C','#091F2C','#454142'],'stroke, text and edge defaults are palette colours');
+  assert.deepEqual(result.defaults,['#091F2C','#091F2C','#B1B3B3'],'stroke, text and edge defaults are palette colours');
   assert.deepEqual(result.strokeTab,['true','stroke','stroke'],'switching tabs keeps focus on the tab');
   assert.deepEqual(result.picked,['#F4364C','#F4364C','#F4364C','#F4364C'],'a swatch click recolours the node at once');
   assert.deepEqual(result.undone,['#091F2C',null],'one undo restores the colour');
@@ -456,7 +456,7 @@ export async function checkArchitectureColors({evaluate}) {
   assert.ok(Object.values(messages['architecture.colorCustomValue']).map(text => text.replace('{value}','#ABCDEF')).includes(result.custom[5]),'Custom names its hex');
   assert.deepEqual(result.native,['#123456','#123456'],'Custom… writes through the native picker');
   assert.equal(result.nativeUndo,'#abcdef','undo restores the custom hex');
-  assert.deepEqual(result.edgeUi,[0,false,39,'#454142'],'edges use the grid without tabs or None');
+  assert.deepEqual(result.edgeUi,[0,false,39,'#B1B3B3'],'edges use the grid without tabs or None');
   assert.deepEqual(result.edge,['#0078D4','#0078D4','#0078D4'],'edge colour updates data and SVG');
   assert.deepEqual(result.fresh,['#091F2C','#FFFFFF','#091F2C'],'new shapes use palette defaults');
   console.log('PASS Architecture colours: shared palette tabs, undo, None only for fill/stroke, custom hex kept, edge colour, palette defaults, keyboard.');

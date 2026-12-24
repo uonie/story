@@ -120,15 +120,25 @@
 .arch-readonly .arch-title{pointer-events:none}
 /* X6 overrides */
 .arch .x6-graph{background:#fff}
+/* Canvas look follows React Flow's system-diagram example: white cards, soft shadows, pink (#ff0071) interaction accent. */
+.arch{--arch-flow:#ff0071}
 .arch .x6-port-body{visibility:hidden}
 .arch .x6-node:hover .x6-port-body,.arch .x6-graph.connecting .x6-port-body{visibility:visible}
-.arch .x6-widget-selection-box{border:1.5px dashed var(--arch-acc)!important;box-shadow:none!important}
-.arch .x6-widget-selection-rubberband{border:1px solid var(--arch-acc)!important;background:#0969da14!important}
-.arch .x6-widget-transform{border:1px dashed var(--arch-acc)!important}
-.arch .x6-widget-transform-resize{width:9px!important;height:9px!important;border-radius:3px!important;border-color:var(--arch-acc)!important}
-.arch .x6-widget-snapline-horizontal,.arch .x6-widget-snapline-vertical{border-color:#e85aad!important}
-.arch .x6-edge:hover path:nth-child(2){stroke:var(--arch-acc)}
-.arch .x6-edge.x6-edge-selected path:nth-child(2){stroke:var(--arch-acc)!important;stroke-width:2.5}
+.arch .x6-node .arch-card,.arch .x6-node .arch-body{filter:drop-shadow(0 1px 2px rgba(0,0,0,.08));transition:filter .2s,stroke .2s}
+.arch .x6-node:hover .arch-card,.arch .x6-node:hover .arch-body{filter:drop-shadow(0 4px 10px rgba(0,0,0,.1)) drop-shadow(0 1px 2px rgba(0,0,0,.06))}
+.arch .x6-node:hover .arch-card{stroke:#a1a1aa}
+.arch .arch-big .x6-node .arch-card,.arch .arch-big .x6-node .arch-body{filter:none;transition:none}
+.arch .x6-widget-selection-box{border:1px solid var(--arch-flow)!important;border-radius:8px;box-shadow:0 0 0 3px rgba(255,0,113,.12)!important}
+.arch .x6-widget-selection-rubberband{border:1px dotted rgba(0,89,220,.8)!important;background:rgba(0,89,220,.08)!important}
+.arch .x6-widget-transform{border:1px solid var(--arch-flow)!important;border-radius:8px}
+.arch .x6-widget-transform-resize{width:8px!important;height:8px!important;border-radius:2px!important;border:1px solid var(--arch-flow)!important;background:#fff!important}
+.arch .x6-widget-snapline-horizontal,.arch .x6-widget-snapline-vertical{border-color:var(--arch-flow)!important}
+.arch .x6-edge path:nth-child(2){transition:stroke .2s,stroke-width .2s}
+.arch .x6-edge:hover path:nth-child(2){stroke:#71717a;stroke-width:1.5}
+.arch .x6-edge.x6-edge-selected path:nth-child(2){stroke:var(--arch-flow)!important;stroke-width:1.5}
+.arch .arch-dot{fill:var(--arch-flow)}
+.arch .arch-big .arch-dots{display:none}
+@media(prefers-reduced-motion:reduce){.arch .arch-dots{display:none}}
 @media(max-width:760px){
   .arch-bar{gap:3px;padding:3px 6px}
   .arch .arch-btn{min-height:34px;min-width:34px;padding:4px 7px}

@@ -71,6 +71,17 @@ test('shapes keep several WIKI / STORY / TRACK / card links, fold the legacy lin
   assert.equal(resolveArchitectureLink({type:'node',id:'gone'},{mentions}).ok,false);
 });
 
+test('edges accept curved routes and arrow choices, and edges without one keep their saved form',()=>{
+  const {doc} = migrateArchitectureV1(v1()), [edge] = doc.edges;
+  assert.deepEqual(validateArchitectureDoc(doc).edges[0],edge,'an edge without an arrow key is unchanged (it still renders an end arrow)');
+  for (const arrow of ['none','end','both']) {
+    const valid = validateArchitectureDoc({...doc,edges:[{...edge,route:'bezier',style:{arrow}}]}).edges[0];
+    assert.deepEqual([valid.route,valid.style.arrow],['bezier',arrow]);
+  }
+  assert.throws(()=>validateArchitectureDoc({...doc,edges:[{...edge,style:{arrow:'start'}}]}));
+  assert.throws(()=>validateArchitectureDoc({...doc,edges:[{...edge,route:'spline'}]}));
+});
+
 test('2000-shape limit and 5 MB cap are enforced on validation and import',()=>{
   const big = generateArchitectureDoc(ARCH_LIMITS.shapes);
   assert.equal(big.shapes.length,ARCH_LIMITS.shapes);
