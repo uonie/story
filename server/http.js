@@ -7,10 +7,11 @@ import { staticHandler } from '../scripts/static.js';
 import { accountCreation, activeSetupHash, hasAccounts, insertInitialAdmin, setupHex } from './account-setup.js';
 import { guardSharedWorkspace, handleSharing, invalidateAccountShares, pruneShareAnchors, storedWorkspace } from './customer-sharing.js';
 import { transaction } from './db.js';
+import { SESSION_SECONDS, sessionRenewal } from './session-renewal.js';
 import { commonPassword, hashPassword, normalizePassword, normalizeUsername, verifyPassword } from './passwords.js';
 
 const HOST = '127.0.0.1';
-const sessionSeconds = 12 * 60 * 60;
+const sessionSeconds = SESSION_SECONDS;
 const userPageSize = 50;
 const emptySnapshot = JSON.stringify(emptyWorkspace());
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -109,11 +110,24 @@ export function createHostedServer(pool, config) {
     return /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
   }
 
+  const proofMatches = (req, token) => {
+    const proof = req.headers['x-udon-session'];
+    return !!token && typeof proof === 'string' && /^[0-9a-f]{64}$/.test(proof) &&
+      timingSafeEqual(Buffer.from(proof,'hex'),Buffer.from(proofFor(token),'hex'));
+  };
   function sessionProof(req, token) {
     if (!token) fail(401,'unauthenticated');
-    const proof = req.headers['x-udon-session'];
-    if (typeof proof !== 'string' || !/^[0-9a-f]{64}$/.test(proof) ||
-      !timingSafeEqual(Buffer.from(proof,'hex'),Buffer.from(proofFor(token),'hex'))) fail(401,'session_changed');
+    if (!proofMatches(req,token)) fail(401,'session_changed');
+  }
+  // Only a tab holding this session's proof and reporting recent user input may extend it; the cookie mirrors the stored expiry.
+  async function renewSession(req, token) {
+    if (req.headers['x-udon-active'] !== '1' || !proofMatches(req,token)) return;
+    const {rows:[row]} = await pool.query('SELECT expires_at,created_at,now() AS now FROM udon_session WHERE token_hash=$1',[digest(token)]);
+    const renewed = row && sessionRenewal({active:true,now:row.now,expiresAt:row.expires_at,createdAt:row.created_at});
+    if (!renewed) return;
+    const {rowCount} = await pool.query('UPDATE udon_session SET expires_at=$2 WHERE token_hash=$1 AND expires_at>now() AND expires_at<$2',
+      [digest(token),renewed.expiresAt]);
+    return rowCount === 1 ? sessionHeaders(token,renewed.maxAge) : undefined;
   }
 
   async function account(db, token, lock = false) {
@@ -258,7 +272,8 @@ export function createHostedServer(pool, config) {
       return;
     }
     if (path === '/api/session' && method === 'GET') {
-      send(res,200,identity(await account(pool,token),token));
+      const active = await account(pool,token);
+      send(res,200,identity(active,token),await renewSession(req,token));
       return;
     }
     if (path === '/api/logout' && method === 'POST') {

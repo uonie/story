@@ -515,6 +515,46 @@ hostedTest('User Management discloses only counts and can delete only a verified
   assert.equal(second.next,null);
 });
 
+hostedTest('Active sessions renew in PostgreSQL up to the absolute limit; idle or unproven reads do not', async ({
+  pool,startWeb,maintenance,api,login
+})=>{
+  maintenance(['migrate']);
+  const adminPassword=password();
+  maintenance(['create-admin','renewal-admin'],`${adminPassword}\n${adminPassword}\n`);
+  await startWeb();
+  const session=await login('renewal-admin',adminPassword), hash=tokenHash(session.cookie);
+  const active={'X-Udon-Active':'1'};
+  const stored=async ()=>(await pool.query('SELECT expires_at,created_at,now() AS now FROM udon_session WHERE token_hash=$1',[hash])).rows[0];
+  const nearExpiry=(created,expires='1 hour')=>pool.query(`UPDATE udon_session SET expires_at=now()+$3::interval,
+    created_at=now()-$2::interval WHERE token_hash=$1`,[hash,created,expires]);
+  const maxAge=cookie=>Number(cookie.match(/; Max-Age=(\d+)/)[1]);
+
+  await nearExpiry('1 hour');
+  const renewed=await api('session',200,{session,writer:active});
+  assert.match(renewed.cookie,/^(__Host-)?udon_session=[^;]+; Path=\/; HttpOnly; SameSite=Strict; Max-Age=43200(; Secure)?$/);
+  assert.equal(renewed.cookie.split(';',1)[0],session.cookie,'renewal keeps the same token');
+  let row=await stored();
+  assert(Math.abs(row.expires_at-row.now-43200*1000)<5000,'stored expiry moves to about now()+12h');
+  assert(Math.abs(row.expires_at-(Date.now()+maxAge(renewed.cookie)*1000))<5000,'cookie Max-Age matches the stored expiry');
+
+  await nearExpiry('7 days -1 hour','30 minutes');
+  row=await stored();
+  const capped=await api('session',200,{session,writer:active});
+  assert(Math.abs(maxAge(capped.cookie)-3600)<=5,'renewal stops at seven days after sign-in');
+  const after=await stored();
+  const limit=row.created_at.getTime()+7*24*60*60*1000;
+  assert(after.expires_at.getTime()<=limit&&limit-after.expires_at.getTime()<1000,'stored expiry equals created_at+7d (to the second)');
+  assert(after.expires_at>row.expires_at);
+
+  await nearExpiry('1 hour');
+  const before=(await stored()).expires_at.getTime();
+  for (const options of [{session},{session,writer:active,proof:'0'.repeat(64)}]) {
+    const result=await api('session',200,options);
+    assert.equal(result.cookie,null,'idle or unproven reads never set a cookie');
+    assert.equal((await stored()).expires_at.getTime(),before,'idle or unproven reads keep the stored expiry');
+  }
+});
+
 async function sharingAccounts({pool,maintenance,startWeb,login,write}) {
   const secret = password(), ownerName = 'fixture-share-owner', firstName = 'fixture-share-story',
     secondName = 'fixture-share-track', adminName = 'fixture-share-admin';

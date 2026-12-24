@@ -1,6 +1,7 @@
 import { validateWorkspace, WORKSPACE_BACKUP_LIMIT, WORKSPACE_OPERATION_HEADER, WORKSPACE_WRITER_HEADER, WORKSPACE_WRITER_VERSION } from './customers.js';
 import { localize, setText, t, ui } from './i18n.js';
 import { attachUserManagement } from './user-management.js';
+import { ATTEMPT_TIMEOUT, failureReason, loadBudget } from './request-retry.js';
 
 const schema = {allowEmpty:true};
 const errors = new Set(['pending','rejected','invalid_username','invalid_password','weak_password','username_taken',
@@ -14,24 +15,38 @@ const failure = code => Object.assign(new Error(t(errorKey(code))),{code});
 const canonical = value => JSON.stringify(value,(key,item) => item && typeof item === 'object' && !Array.isArray(item) ?
   Object.fromEntries(Object.keys(item).sort().map(name => [name,item[name]])) : item);
 
-async function request(path, {method = 'GET', body, proof, operation, signal, etag, conditional = false} = {}) {
+const direct = (method,attempt) => attempt(ATTEMPT_TIMEOUT);
+
+async function request(path, {method = 'GET', body, proof, operation, signal, etag, conditional = false, active = false, read = direct} = {}) {
+  return read(method,limit => attemptRequest(path,{method,body,proof,operation,signal,etag,conditional,active,limit}));
+}
+
+async function attemptRequest(path, {method, body, proof, operation, signal, etag, conditional, active, limit}) {
   let response;
-  const timeout = AbortSignal.timeout(12000);
+  const timeout = AbortSignal.timeout(limit);
   try {
     response = await fetch(`/api/${path}`, {method,body,credentials:'same-origin',cache:'no-store',
       headers:{...(body === undefined ? {} : {'Content-Type':'application/json'}),...(proof ? {'X-Udon-Session':proof} : {}),
-        ...(etag ? {'If-None-Match':etag} : {}),
+        ...(active ? {'X-Udon-Active':'1'} : {}),...(etag ? {'If-None-Match':etag} : {}),
         ...(path === 'workspace' && method === 'PUT' ? {[WORKSPACE_WRITER_HEADER]:WORKSPACE_WRITER_VERSION,[WORKSPACE_OPERATION_HEADER]:operation} : {})},
       signal:signal ? AbortSignal.any([signal,timeout]) : timeout});
-  } catch { throw failure('unavailable'); }
+  } catch {
+    throw Object.assign(failure('unavailable'),{reason:failureReason({thrown:true,timedOut:timeout.aborted,aborted:signal?.aborted})});
+  }
   if (response.status === 204) return;
   if (conditional && response.status === 304 && etag) return null;
   let value;
   try { value = await response.json(); }
-  catch { throw failure('unavailable'); }
-  if (!response.ok) throw failure(value?.error);
+  catch { throw Object.assign(failure('unavailable'),{reason:'server'}); }
+  if (!response.ok) throw Object.assign(failure(value?.error),{reason:failureReason({status:response.status,code:value?.error})});
   return conditional ? {value,etag:response.headers.get('etag')} : value;
 }
+
+// Load and sign-in errors name the cause; save errors keep saying the edit was not stored.
+const gateKey = error => ['unavailable','service_unavailable'].includes(error?.code) ?
+  `account.connection.${error.reason ?? 'server'}` : errorKey(error?.code);
+// Keyboard, pointer, wheel and text input count as use; focus, visibility and the session poll do not.
+const ACTIVITY_WINDOW = 10*60*1000;
 
 function identity(value) {
   if (typeof value?.id !== 'string' || typeof value.username !== 'string' || !['admin','member'].includes(value.role) ||
@@ -74,8 +89,8 @@ export async function connectHosted(app) {
   const retry = gate.querySelector('#account-retry'), reload = gate.querySelector('#account-reload');
   const {username,password} = form.elements;
   const register = form.querySelector('[value=register]');
-  const show = (key = '') => setText(notice,key);
-  const tell = error => show(errorKey(error.code));
+  const show = (key = '',params) => setText(notice,key,params);
+  const tell = error => show(gateKey(error));
   const channel = new BroadcastChannel('udon-hosted-account');
   let privateEpoch = 0, resetShares = null, resumeShares = null;
   const lockView = locked => {
@@ -93,7 +108,7 @@ export async function connectHosted(app) {
   openGate();
   show('account.loading');
   let user, revision, saved, savedCustomers, attempted, recoverable, busy = false, typing = false, transient = false, conflict = false, locked = false, hasSaved = false;
-  let checking = false, departing = false, restoring = false, initial = true;
+  let checking = false, departing = false, restoring = false, initial = true, lastActivity = 0;
   // PUT bodies whose outcome is unknown (e.g. a timeout), keyed by key-order-free customers.
   const unsure = new Map();
   let hasDraft = () => false, update = () => {}, canBrowseWhileSaving = () => false, preparingSave = () => false;
@@ -116,8 +131,8 @@ export async function connectHosted(app) {
     for(const candidate of forms){candidate.hidden=true;candidate.reset();}
     tell(error);retry.hidden = false;
   };
-  const setupAvailable = async () => {
-    const result = await request('bootstrap');
+  const setupAvailable = async read => {
+    const result = await request('bootstrap',{read});
     if (typeof result?.available !== 'boolean') throw failure('unavailable');
     return result.available;
   };
@@ -131,14 +146,14 @@ export async function connectHosted(app) {
     try { return (await (await import('./architecture-cache.js')).listDrafts(draftPrefix(id).slice(0,-1))).length > 0; } catch { return false; }
   };
   const sessionError = error => ['unauthenticated','session_changed','disabled'].includes(error.code);
-  const snapshot = async account => {
-    const result = await request('workspace',{proof:account.proof});
+  const snapshot = async (account,read) => {
+    const result = await request('workspace',{proof:account.proof,read});
     if (!Number.isInteger(result?.revision) || result.revision < 0) throw failure('unavailable');
     return {revision:result.revision,workspace:validateWorkspace(result.workspace,schema)};
   };
-  const finishLogin = async account => {
+  const finishLogin = async (account,read) => {
     if (!initial && account.id !== user.id) throw failure('session_changed');
-    const loaded = await snapshot(account);
+    const loaded = await snapshot(account,read);
     if (initial) {
       user = account;revision = loaded.revision;
       saved = JSON.stringify(loaded.workspace,null,2);savedCustomers = JSON.stringify(loaded.workspace.customers);
@@ -178,7 +193,8 @@ export async function connectHosted(app) {
     checking = true;
     const expected = user;
     try {
-      const current = identity(await request('session'));
+      const active = !document.hidden && Date.now()-lastActivity < ACTIVITY_WINDOW;
+      const current = identity(await request('session',{proof:user.proof,active}));
       if (user !== expected || departing) return;
       if (current.id !== user.id) { leave();return; }
       if (current.proof !== user.proof || current.role !== user.role) lock();
@@ -188,16 +204,20 @@ export async function connectHosted(app) {
       if (user === expected && (sessionError(error) || restoring)) { lock(error);restoring = false; }
     } finally { checking = false; }
   }
+  let launching = false;
   async function launch() {
-    retry.hidden = true;show('account.loading');
-    try { await finishLogin(identity(await request('session'))); }
+    if (launching) return;
+    launching = true;retry.hidden = true;show('account.loading');
+    const read = loadBudget({onRetry:(error,attempt) =>
+      show(error.reason === 'server' ? 'account.reconnecting.server' : 'account.reconnecting',{attempt})});
+    try { await finishLogin(identity(await request('session',{read})),read); }
     catch (error) {
       if(error.code==='disabled')showForm(form,'account.disabled');
       else if (sessionError(error)) {
-        try { showForm(await setupAvailable() ? setup : form); }
+        try { showForm(await setupAvailable(read) ? setup : form); }
         catch (statusError) { showRetry(statusError); }
       } else showRetry(error);
-    }
+    } finally { launching = false; }
   }
   retry.onclick = launch;
   const leave = () => {
@@ -244,6 +264,8 @@ export async function connectHosted(app) {
     if (!initial && event.data?.signedOut === user.id) void draftStore('discardDrafts',user.id);
     if (!initial && !departing) { restoring = true;lockView(true);void checkSession(); }
   };
+  for (const type of ['pointerdown','keydown','wheel','touchstart','input'])
+    document.addEventListener(type,event => { if (event.isTrusted) lastActivity = Date.now(); },{capture:true,passive:true});
   window.addEventListener('focus',checkSession);
   document.addEventListener('visibilitychange',checkSession);
   window.setInterval(checkSession,15000);
