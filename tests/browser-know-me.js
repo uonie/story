@@ -78,7 +78,7 @@ const fill = async (selector,value)=>{
 const state = ()=>evaluate('fixtureState.customers[fixtureState.active]');
 async function noOverlap() {
   assert.deepEqual(await evaluate(`(()=>{const boxes=[...document.querySelectorAll('.know-me-card,.know-me-add:not([hidden])')].map(el=>({id:el.dataset.knowMeId||'add',r:el.getBoundingClientRect()})),hits=[];for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const a=boxes[i].r,b=boxes[j].r;if(a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top)hits.push([boxes[i].id,boxes[j].id]);}return hits;})()`),[]);
-  assert.equal(await evaluate(`(()=>{const style=getComputedStyle(document.querySelector('.know-me-stage'));return style.backgroundColor==='rgb(247, 247, 247)'&&style.backgroundSize.split(',').every(value=>value.trim()==='8px 8px')&&style.backgroundPosition.split(',').every(value=>value.trim()==='0px 0px')&&style.backgroundImage.includes('rgb(255, 255, 255)');})()`),true,'lighter gray/white matrix follows the 8px card lattice');
+  assert.equal(await evaluate(`(()=>{const style=getComputedStyle(document.querySelector('.know-me-stage'));return style.backgroundColor==='rgb(247, 247, 247)'&&style.backgroundSize.split(',').every(value=>value.trim()==='12px 12px')&&style.backgroundPosition.split(',').every(value=>value.trim()==='0px 0px')&&style.backgroundImage.includes('rgb(255, 255, 255)');})()`),true,'lighter gray/white matrix follows the 8px card lattice');
 }
 async function visualDetails() {
   assert.deepEqual(await evaluate(`(()=>{const add=document.querySelector('.know-me-add'),a=add.getBoundingClientRect(),p=add.querySelector('path').getBoundingClientRect();return[Math.abs((a.left+a.right-p.left-p.right)/2),Math.abs((a.top+a.bottom-p.top-p.bottom)/2)];})()`),[0,0],'actual plus strokes are centered on both axes');
@@ -217,7 +217,7 @@ const watchAppWrites = ()=>evaluate(`(()=>{
 async function checkScrollbars() {
   const resize=(width,height)=>send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
   await resize(620,520);
-  const notes=[0,232].map((x,i)=>({id:`scroll-${i}`,title:`Card ${i+1}`,content:'',color:'#8DC8E8',x,y:i*360,width:224,height:120}));
+  const notes=[0,236].map((x,i)=>({id:`scroll-${i}`,title:`Card ${i+1}`,content:'',color:'#8DC8E8',x,y:i*360,width:224,height:120}));
   await openApp(notes);
   await watchAppWrites();
   const sizes=await evaluate(`(()=>{
@@ -227,16 +227,16 @@ async function checkScrollbars() {
     document.body.append(probe);
     const gutter=probe.offsetWidth-probe.clientWidth;
     probe.remove();
-    return {gutter, wrapWidth:innerWidth-scroll.offsetWidth+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+464};
+    return {gutter, wrapWidth:innerWidth-scroll.offsetWidth+parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+468};
   })()`);
   assert(sizes.gutter>0,'the regression uses native, non-overlay scrollbar geometry');
   await resize(sizes.wrapWidth,520);
   const wrapped=await stableScrollFrames('two cards at the scrollbar wrap boundary');
-  assert.deepEqual(wrapped.cards,[[0,0,224,120],[0,128,224,120]],'the narrow layout wraps with an 8px gap');
+  assert.deepEqual(wrapped.cards,[[0,0,224,120],[0,132,224,120]],'the narrow layout wraps with a 12px gap');
   assert.deepEqual(wrapped.extent,wrapped.viewport,'wrapped cards fit without spurious tracks');
   const fullHeight=await evaluate(`(()=>{
     const scroll=document.querySelector('.know-me-scroll'), style=getComputedStyle(scroll);
-    return Math.ceil(innerHeight-scroll.getBoundingClientRect().height+parseFloat(style.paddingTop)+parseFloat(style.paddingBottom)+248);
+    return Math.ceil(innerHeight-scroll.getBoundingClientRect().height+parseFloat(style.paddingTop)+parseFloat(style.paddingBottom)+252);
   })()`);
   const savedBoxes=notes.map(({x,y,width,height})=>[x,y,width,height]);
   await resize(sizes.wrapWidth+sizes.gutter-8,720);
@@ -253,7 +253,7 @@ async function checkScrollbars() {
   assert.equal(tall.viewport[0],full.viewport[0],'showing the vertical scrollbar does not change the layout width');
   assert.equal(tall.extent[0],tall.viewport[0]);
   assert(tall.extent[1]>tall.viewport[1]);
-  const narrowWidth=sizes.wrapWidth-464+160+sizes.gutter-12;
+  const narrowWidth=sizes.wrapWidth-468+160+sizes.gutter-12;
   await resize(narrowWidth,shortHeight);
   const narrow=await stableScrollFrames('viewport narrower than the minimum card width');
   assert(narrow.extent[0]>narrow.viewport[0]&&narrow.extent[1]>narrow.viewport[1],'real overflow remains scrollable on both axes');
@@ -269,9 +269,9 @@ async function checkScrollbars() {
   assert.deepEqual(await appCards(),notes);
 }
 async function checkMixedSpacing() {
-  const first={id:'tall',title:'Tall card',content:'',color:'#F4364C',x:24,y:32,width:272,height:304};
-  const second={...first,id:'short',title:'Short card',color:'#8DC8E8',x:320,width:232,height:120};
-  const third={...first,id:'medium',title:'Medium card',y:440,width:224,height:136};
+  const first={id:'tall',title:'Tall card',content:'',color:'#F4364C',x:24,y:32,width:276,height:312};
+  const second={...first,id:'short',title:'Short card',color:'#8DC8E8',x:320,width:240,height:120};
+  const third={...first,id:'medium',title:'Medium card',y:440,width:228,height:144};
   const notes=[third,first,second];
   const wrappedNotes=[
     {...first,id:'long',title:'Long text',x:0,y:0,width:640,height:120,content:'wrapping '.repeat(27).trim()},
@@ -335,11 +335,11 @@ async function checkMixedSpacing() {
   await mouseClick('.know-me-add');
   const mobileAdded=await stableScrollFrames('new card on the narrow screen');
   const [,previous,newCard]=mobileAdded.cards;
-  assert.equal(newCard[1]-previous[1]-previous[3],8);
+  assert.equal(newCard[1]-previous[1]-previous[3],12);
   assert.deepEqual((await appCards()).slice(0,2),wrappedNotes,'narrow additions leave the original wide layout untouched');
   await noOverlap();
   assert.deepEqual({packed:packed.cards,plus:packed.add,newCard:added.cards.at(-1),mobileGap:mobile.cards[1][1]-mobile.cards[0][1]-mobile.cards[0][3]},
-    {packed:[[280,128,224,136],[0,0,272,304],[280,0,232,120]],plus:[512,128,28,28],newCard:[280,272,224,120],mobileGap:8},
+    {packed:[[288,132,228,144],[0,0,276,312],[288,0,240,120]],plus:[528,132,28,28],newCard:[288,288,228,120],mobileGap:12},
     'actual card and + bounds compact against adjacent edges, including after rewrapping text');
 }
 try {
@@ -457,8 +457,8 @@ try {
   await click('[data-know-me-action="add"]'); await click('[data-know-me-action="add"]');
   cards=await state(); const second=cards[1].id,third=cards[2].id;
   const secondSelector=`[data-know-me-id="${second}"]`,thirdSelector=`[data-know-me-id="${third}"]`;
-  assert.equal(cards[1].x,232); assert.equal(cards[1].y,0); assert.equal(cards[2].x,464); assert.equal(cards[2].y,0,'new cards follow on the right');
-  assert.equal(await evaluate(`document.querySelector('${secondSelector}').getBoundingClientRect().left-document.querySelector('${firstSelector}').getBoundingClientRect().right`),8,'automatic default horizontal spacing is visibly eight pixels');
+  assert.equal(cards[1].x,240); assert.equal(cards[1].y,0); assert.equal(cards[2].x,480); assert.equal(cards[2].y,0,'new cards follow on the right');
+  assert.equal(await evaluate(`document.querySelector('${secondSelector}').getBoundingClientRect().left-document.querySelector('${firstSelector}').getBoundingClientRect().right`),12,'automatic default horizontal spacing is visibly twelve pixels');
   const beforeNarrow=await state(), beforeNarrowSaves=await evaluate('saveCalls');
   await send('Emulation.setDeviceMetricsOverride',{width:270,height:460,deviceScaleFactor:1,mobile:false}); await sleep(500);
   await noOverlap();
@@ -466,15 +466,15 @@ try {
   assert.equal(await evaluate(`(()=>{const add=document.querySelector('.know-me-add').getBoundingClientRect(),third=document.querySelector('${thirdSelector}').getBoundingClientRect();return add.top>third.top&&add.right<=document.querySelector('.know-me-stage').getBoundingClientRect().right;})()`),true,'add square wraps below the last card on a narrow screen');
   await send('Emulation.setDeviceMetricsOverride',{width:1050,height:780,deviceScaleFactor:1,mobile:false}); await sleep(500);
   assert.deepEqual(await state(),beforeNarrow); assert.equal(await evaluate('saveCalls'),beforeNarrowSaves); await noOverlap();
-  assert.equal(await evaluate(`parseFloat(document.querySelector('${thirdSelector}').style.left)`),464,'wide screen restores saved placement');
-  await drag(`${secondSelector} input`,248-cards[1].x,-cards[1].y);
-  cards=await state(); assert.equal(cards[1].x,248); assert.equal(cards[1].y,0);
-  assert.equal(await evaluate(`(()=>{const r=document.querySelector('${secondSelector}').getBoundingClientRect(),s=document.querySelector('.know-me-stage').getBoundingClientRect();return (r.left-s.left)%8===0&&(r.top-s.top)%8===0;})()`),true,'manual dragging still snaps to the visible grid origin');
+  assert.equal(await evaluate(`parseFloat(document.querySelector('${thirdSelector}').style.left)`),480,'wide screen restores saved placement');
+  await drag(`${secondSelector} input`,264-cards[1].x,-cards[1].y);
+  cards=await state(); assert.equal(cards[1].x,264); assert.equal(cards[1].y,0);
+  assert.equal(await evaluate(`(()=>{const r=document.querySelector('${secondSelector}').getBoundingClientRect(),s=document.querySelector('.know-me-stage').getBoundingClientRect();return (r.left-s.left)%12===0&&(r.top-s.top)%12===0;})()`),true,'manual dragging still snaps to the visible grid origin');
   await drag(`${thirdSelector} input`,-cards[2].x,192-cards[2].y);
   cards=await state(); assert.equal(cards[2].x,0); assert.equal(cards[2].y,192); await noOverlap();
   await drag(`${firstSelector} [data-know-me-action="resize"]`,80,64);
-  cards=await state(); assert.equal(cards[0].width,304); assert.equal(cards[0].height,200); await noOverlap();
-  assert.equal(await evaluate(`document.querySelector('${firstSelector} textarea').getBoundingClientRect().height`),166,'manual height expands the directly editable area');
+  cards=await state(); assert.equal(cards[0].width,312); assert.equal(cards[0].height,204); await noOverlap();
+  assert.equal(await evaluate(`document.querySelector('${firstSelector} textarea').getBoundingClientRect().height`),170,'manual height expands the directly editable area');
   assert.equal(await evaluate(`(()=>{const card=document.querySelector('${firstSelector}'),r=card.getBoundingClientRect(),c=card.querySelector('textarea').getBoundingClientRect();return r.bottom-parseFloat(getComputedStyle(card).borderBottomWidth)-c.bottom;})()`),0,'content fills the card down to its border without a white strip');
   const handleOpacity=()=>evaluate(`getComputedStyle(document.querySelector('${firstSelector} [data-know-me-action="resize"]'),'::after').opacity`);
   const titlePoint=await evaluate(`(()=>{const r=document.querySelector('${firstSelector} input').getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};})()`);
@@ -494,7 +494,7 @@ try {
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:cancelPoint.x+16,y:cancelPoint.y+16,button:'left',clickCount:1});
   assert.deepEqual(await state(),beforeCancel); assert.equal(await evaluate('module.hasDraft()'),false);
   await evaluate(`document.querySelector('${secondSelector} input').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowRight',shiftKey:true}))`);
-  assert.equal((await state())[1].x,280); await noOverlap(); await visualDetails(); await screenshot('know-me-corrected-desktop.png');
+  assert.equal((await state())[1].x,312); await noOverlap(); await visualDetails(); await screenshot('know-me-corrected-desktop.png');
   await fill(`${firstSelector} textarea`,Array.from({length:50},(_,i)=>`long content line ${i}`).join('\n'));
   await sleep(450); cards=await state(); assert(cards[0].height>=1040); await noOverlap();
   assert.equal(await evaluate(`(()=>{const el=document.querySelector('${firstSelector} textarea'),r=el.getBoundingClientRect(),card=el.closest('article').getBoundingClientRect();return el.scrollHeight<=el.clientHeight&&r.bottom<=card.bottom;})()`),true);
@@ -555,14 +555,14 @@ try {
   await mouseClick('[data-know-me-action="background"]'); await mouseClick('button[data-know-me-background="matrix"]');
   await noOverlap();
   const scattered=[
-    {id:'arrange-a',title:'A',content:'alpha',color:'#F4364C',x:500,y:450,width:224,height:120},
-    {id:'arrange-b',title:'B',content:'beta',color:'#8DC8E8',x:700,y:50,width:224,height:120},
-    {id:'arrange-c',title:'C',content:'gamma',color:'#8DC8E8',x:100,y:50,width:224,height:120}
+    {id:'arrange-a',title:'A',content:'alpha',color:'#F4364C',x:500,y:450,width:228,height:120},
+    {id:'arrange-b',title:'B',content:'beta',color:'#8DC8E8',x:700,y:50,width:228,height:120},
+    {id:'arrange-c',title:'C',content:'gamma',color:'#8DC8E8',x:100,y:50,width:228,height:120}
   ];
   await evaluate(`fixtureState.customers[fixtureState.active]=${JSON.stringify(scattered)};fixtureHistory=[];module.refresh()`);
   const arrangeSaves=await evaluate('saveCalls');
   await mouseClick('[data-know-me-action="arrange"]');
-  assert.deepEqual((await state()).map(({id,x,y})=>({id,x,y})),[{id:'arrange-a',x:464,y:0},{id:'arrange-b',x:232,y:0},{id:'arrange-c',x:0,y:0}]);
+  assert.deepEqual((await state()).map(({id,x,y})=>({id,x,y})),[{id:'arrange-a',x:480,y:0},{id:'arrange-b',x:240,y:0},{id:'arrange-c',x:0,y:0}]);
   assert.equal(await evaluate('saveCalls'),arrangeSaves+1);
   assert.equal(await evaluate('fixtureHistory.length'),1);
   assert.equal(await evaluate('lastMeta.historyGroup'),null);
@@ -575,9 +575,30 @@ try {
   await evaluate('rejectSave=false');
   await send('Emulation.setDeviceMetricsOverride',{width:250,height:540,deviceScaleFactor:1,mobile:false}); await sleep(80);
   await mouseClick('[data-know-me-action="arrange"]');
-  assert.deepEqual((await state()).map(({id,x,y})=>({id,x,y})),[{id:'arrange-a',x:0,y:256},{id:'arrange-b',x:0,y:128},{id:'arrange-c',x:0,y:0}],'narrow projection and arrange follow the saved visual order');
+  assert.deepEqual((await state()).map(({id,x,y})=>({id,x,y})),[{id:'arrange-a',x:0,y:264},{id:'arrange-b',x:0,y:132},{id:'arrange-c',x:0,y:0}],'narrow projection and arrange follow the saved visual order');
   assert.deepEqual((await state()).map(({x,y,...content})=>content),scattered.map(({x,y,...content})=>content));
   await noOverlap(); await screenshot('know-me-compact-auto-arrange.png');
+  await send('Emulation.setDeviceMetricsOverride',{width:1050,height:780,deviceScaleFactor:1,mobile:false}); await sleep(120);
+  const column=[
+    {id:'gap-a',title:'A',content:'above',color:'#F4364C',x:0,y:0,width:224,height:120},
+    {id:'gap-c',title:'C',content:'below',color:'#8DC8E8',x:0,y:132,width:224,height:120},
+    {id:'gap-d',title:'D',content:'beside',color:'#8DC8E8',x:236,y:132,width:224,height:120},
+    {id:'gap-b',title:'B',content:'moved',color:'#F4364C',x:600,y:0,width:224,height:120}
+  ];
+  const gapRight=`(()=>{const r=id=>document.querySelector('[data-know-me-id="'+id+'"]').getBoundingClientRect();return[r('gap-b').left-r('gap-a').right,r('gap-d').left-r('gap-c').right,r('gap-b').right-r('gap-d').right];})()`;
+  for (const target of [231,236,241]) {
+    await evaluate(`fixtureState.customers[fixtureState.active]=${JSON.stringify(column)};fixtureHistory=[];module.refresh()`); await sleep(80);
+    await drag('[data-know-me-id="gap-b"] input',target-600,0);
+    const moved=await state();
+    assert.deepEqual(moved.map(({id,x,y,width})=>[id,x,y,width]),[['gap-a',0,0,224],['gap-c',0,132,224],['gap-d',236,132,224],['gap-b',236,0,224]],`a drop at x ${target} snaps beside the off-lattice column without pushing it down`);
+    assert.deepEqual(await evaluate(gapRight),[12,12,0],'horizontal gaps stay exactly twelve pixels above and below');
+    await noOverlap();
+  }
+  await evaluate(`fixtureState.customers[fixtureState.active]=${JSON.stringify(column.map(card=>card.id==='gap-b'?{...card,x:236,width:252}:card))};fixtureHistory=[];module.refresh()`); await sleep(80);
+  await drag('[data-know-me-id="gap-b"] [data-know-me-action="resize"]',-25,0);
+  assert.equal((await state()).find(card=>card.id==='gap-b').width,224,'resizing near the card below matches its width');
+  assert.deepEqual(await evaluate(gapRight),[12,12,0],'resized card lines up with the same-width card below');
+  await noOverlap(); await screenshot('know-me-12px-gap.png');
   await evaluate(`fixtureState.customers[fixtureState.active]=${JSON.stringify(persisted)};module.refresh()`);
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
@@ -623,12 +644,12 @@ try {
   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[addPoint]});
   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await poll(()=>evaluate("document.querySelectorAll('.know-me-card').length===2"));
-  assert.equal(await evaluate(`(()=>{const boxes=[...document.querySelectorAll('.know-me-card')].map(el=>el.getBoundingClientRect());return boxes[1].top-boxes[0].bottom;})()`),8,'automatic default vertical spacing is visibly eight pixels');
+  assert.equal(await evaluate(`(()=>{const boxes=[...document.querySelectorAll('.know-me-card')].map(el=>el.getBoundingClientRect());return boxes[1].top-boxes[0].bottom;})()`),12,'automatic default vertical spacing is visibly twelve pixels');
   const touchPoint=await evaluate(`(()=>{const el=document.querySelector('.know-me-title'),r=el.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};})()`);
   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[touchPoint]});
   await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:touchPoint.x+48,y:touchPoint.y+80}]});
   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  cards=await state(); assert.equal(cards[0].x,48); assert.equal(cards[0].y,80); await noOverlap(); await visualDetails(); await screenshot('know-me-corrected-mobile.png');
+  cards=await state(); assert.equal(cards[0].x,48); assert.equal(cards[0].y,84); await noOverlap(); await visualDetails(); await screenshot('know-me-corrected-mobile.png');
   await fill('.know-me-content','\n'.repeat(10000)); await sleep(450);
   cards=await state(); assert(cards[0].height>=200040&&cards[0].height<=200080,'all 10000 newlines fit the valid maximum height');
   assert.equal(await evaluate('!module.isDirty()&&document.querySelector("textarea").scrollHeight<=document.querySelector("textarea").clientHeight'),true);

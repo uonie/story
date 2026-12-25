@@ -13,7 +13,7 @@
 .know-me[data-know-me-background="white"] :is(.know-me-scroll,.know-me-stage),.know-me-bg-white{background-color:#fff;background-image:none}
 .know-me[data-know-me-background="gray"] :is(.know-me-scroll,.know-me-stage),.know-me-bg-gray{background-color:#EEF1F5;background-image:none}
 .know-me[data-know-me-background="dots"] :is(.know-me-scroll,.know-me-stage),.know-me-bg-dots{background-color:#F7F9FC;background-image:radial-gradient(#DBE3ED .85px,transparent .85px);background-size:18px 18px}
-.know-me-bg-matrix{background-color:#f7f7f7;background-image:linear-gradient(to right,white 1px,transparent 1px),linear-gradient(to bottom,white 1px,transparent 1px);background-size:8px 8px}
+.know-me-bg-matrix{background-color:#f7f7f7;background-image:linear-gradient(to right,white 1px,transparent 1px),linear-gradient(to bottom,white 1px,transparent 1px);background-size:12px 12px}
 .know-me-background-tools{position:absolute;right:18px;bottom:15px;z-index:2;display:flex}
 .know-me-background-menu{position:absolute;bottom:calc(100% + 8px);right:0;min-width:min(184px,calc(100vw - 16px));width:max-content;max-width:calc(100vw - 16px);max-height:min(248px,50dvh);overflow:auto;padding:6px;border:1px solid #d5dde7;border-radius:8px;background:white;box-shadow:0 6px 20px #0f172a12;z-index:3}
 .know-me-background-menu:not([hidden]){display:flex;flex-direction:column;gap:3px}
