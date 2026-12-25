@@ -25,8 +25,8 @@
 .know-me-card{position:absolute;border:1px solid #d9d9d9;border-radius:8px;background:white;box-shadow:0 1px 2px #0f172a08;outline:none;min-width:160px;min-height:120px}
 .know-me-heading{position:relative;display:flex;align-items:center;gap:4px;height:32px;padding:4px 6px 0 20px}
 .know-me-heading::after{content:"";position:absolute;left:20px;right:12px;bottom:0;height:1px;background:#eee;pointer-events:none}
-.know-me .know-me-title{flex:1;min-width:0;width:0;height:25px;line-height:25px;border:0;border-radius:3px;background:transparent;padding:0;margin:0;color:#333;font:600 15px/25px Inter,"Segoe UI","Microsoft YaHei",sans-serif}
-.know-me .know-me-content{display:block;width:100%;min-height:76px;max-height:none;resize:none;overflow:hidden;border:0;border-radius:0 0 7px 7px;background:white;color:#444;padding:8px 14px 8px 20px;margin:0;font:14px/20px Inter,"Segoe UI","Microsoft YaHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
+.know-me .know-me-title{flex:1;min-width:0;width:0;height:25px;line-height:25px;border:0;border-radius:3px;background:transparent;padding:0;margin:0;color:#333;font:600 13px/25px Inter,"Segoe UI","Microsoft YaHei",sans-serif}
+.know-me .know-me-content{display:block;width:100%;min-height:76px;max-height:none;resize:none;overflow:hidden;border:0;border-radius:0 0 7px 7px;background:white;color:#444;padding:8px 14px 8px 20px;margin:0;font:12px/20px Inter,"Segoe UI","Microsoft YaHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
 .know-me :is(.know-me-title,.know-me-content)::placeholder{color:#a5afbc;font-weight:400}
 .know-me-title[readonly]{cursor:default;touch-action:none;user-select:none;caret-color:transparent}
 .know-me-content[readonly]{cursor:default;caret-color:transparent}
@@ -36,8 +36,8 @@
 .know-me .know-me-delete{opacity:0;pointer-events:none}
 .know-me .know-me-delete:hover{background:#e4e4e4;border:0;color:#666}
 .know-me-card:hover .know-me-delete,.know-me-card:focus-within .know-me-delete{opacity:1;pointer-events:auto}
-.know-me .know-me-color{position:absolute;left:6px;top:6px;bottom:6px;width:5px;border:0 none #64748b;border-radius:3px;padding:0;z-index:1;cursor:default;outline:none;box-shadow:none;background:linear-gradient(to bottom,var(--know-me-color),#fff)}
-.know-me .know-me-color:hover{border-color:#64748b;background:linear-gradient(to bottom,var(--know-me-color),#fff)}
+.know-me .know-me-color{position:absolute;left:6px;top:6px;bottom:6px;width:5px;border:0 none #64748b;border-radius:3px;padding:0;z-index:1;cursor:default;outline:none;box-shadow:none;background:linear-gradient(to bottom,var(--know-me-bar),#fff)}
+.know-me .know-me-color:hover{border-color:#64748b;background:linear-gradient(to bottom,var(--know-me-bar),#fff)}
 .know-me-color::after{content:"";position:absolute;inset:0 -4px}
 .know-me .know-me-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;border:0;border-radius:0 0 7px 0;background:transparent;padding:0;cursor:nwse-resize;touch-action:none}
 .know-me-resize::after{content:"";position:absolute;right:2px;bottom:2px;width:10px;height:10px;border-radius:0 0 5px 0;background:linear-gradient(135deg,transparent 50%,#d4d4d4 50%);opacity:0;transition:opacity .12s}

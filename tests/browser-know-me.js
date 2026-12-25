@@ -453,7 +453,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll("[data-know-me-color]").length'),39);
   await click('[data-know-me-color="#F4364C"]');
   assert.equal((await state())[0].color,'#F4364C');
-  assert.match(await evaluate(`getComputedStyle(document.querySelector('${firstSelector} .know-me-color')).backgroundImage`),/^linear-gradient\(rgb\(244, 54, 76\), rgb\(255, 255, 255\)\)$/,'picked colour fades to pure white on the accent bar');
+  assert.match(await evaluate(`getComputedStyle(document.querySelector('${firstSelector} .know-me-color')).backgroundImage`),/^linear-gradient\(rgba\(244, 54, 76, 0\.5\), rgb\(255, 255, 255\)\)$/,'picked colour at 50% opacity fades to pure white on the accent bar');
   assert.equal(await evaluate('document.querySelector(".know-me-palette-dialog").open'),false);
   await click('[data-know-me-action="add"]'); await click('[data-know-me-action="add"]');
   cards=await state(); const second=cards[1].id,third=cards[2].id;
