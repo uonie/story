@@ -2900,7 +2900,7 @@ async function checkKnowMeTyping(){
   await reload(JSON.stringify(original));await sleep(250);
 }
 async function checkKnowMeCompactAlignment(){
-  console.log('Know Me spacing: measured 8px rows, persistent arrangement, one-step undo and snapped drag');
+  console.log('Know Me spacing: measured 12px rows, persistent arrangement, one-step undo and snapped drag');
   const original=await workspaceStored(),fixture=structuredClone(original),customer=fixture.customers.find(c=>c.id===fixture.activeCustomerId);
   customer.knowMeCards=[
     {id:'arrange-wide',title:'宽卡',content:'保留正文',color:'#0078D4',x:700,y:400,width:224,height:136},
@@ -2917,9 +2917,9 @@ async function checkKnowMeCompactAlignment(){
     assert.equal(rows.length,expectedRows);
     for(const row of rows){
       assert(Math.abs(row[0].left-rows[0][0].left)<.1,'each packed row starts at the same left edge');
-      for(let i=1;i<row.length;i++)assert(Math.abs(row[i].left-row[i-1].right-8)<.1,'actual horizontal card gap is 8px');
+      for(let i=1;i<row.length;i++)assert(Math.abs(row[i].left-row[i-1].right-12)<.1,'actual horizontal card gap is 12px');
     }
-    for(let i=1;i<rows.length;i++)assert(Math.abs(rows[i][0].top-Math.max(...rows[i-1].map(box=>box.bottom))-8)<.1,'actual vertical row gap is 8px');
+    for(let i=1;i<rows.length;i++)assert(Math.abs(rows[i][0].top-Math.max(...rows[i-1].map(box=>box.bottom))-12)<.1,'actual vertical row gap is 12px');
     return boxes.map(box=>box.id);
   };
   const watchWrites=()=>evaluate("window.spacingWrites=0;window.spacingSetItem=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k==='udon.workspace.v1')window.spacingWrites++;return window.spacingSetItem.call(this,k,v)}");
@@ -2931,7 +2931,7 @@ async function checkKnowMeCompactAlignment(){
   assert.equal(await evaluate('window.spacingWrites'),1,'arranging all cards persists one atomic transaction');
   assert.deepEqual(await checkPacked(1),visualOrder,'arrangement follows the existing visual order');
   const aligned=await notes();
-  assert.deepEqual(aligned.map(({x,y,...rest})=>rest),before.map(({x,y,...rest})=>rest),'arranging preserves array order, text, colors and custom sizes');
+  assert.deepEqual(aligned.map(({x,y,...rest})=>rest),before.map(({x,y,...rest})=>({...rest,width:Math.ceil(rest.width/12)*12,height:Math.ceil(rest.height/12)*12})),'arranging preserves array order, text and colors, rounding custom sizes up onto the 12px lattice');
   assert.equal(Math.min(...aligned.map(card=>card.x)),0);assert(aligned.every(card=>card.y===0));
   await pointerClick(arrange);assert.equal(await evaluate('window.spacingWrites'),1,'already arranged cards do not write again');
   await stopWrites();await pointerClick('#customer-story-tab');await pointerClick('#undo');
@@ -2977,7 +2977,7 @@ async function checkKnowMeCompactAlignment(){
   for(let i=0;i<3;i++)await pointerClick(add);
   await checkPacked(1);
   const created=await notes();
-  assert(created.slice(1).every((card,i)=>card.x-created[i].x-created[i].width===8),'new cards use persisted exact 8px horizontal gaps');
+  assert(created.slice(1).every((card,i)=>card.x-created[i].x-created[i].width===12),'new cards use persisted exact 12px horizontal gaps');
   const beforeResize=await workspaceStored();
   await writeFile(resolve('artifacts','know-me-compact-desktop.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await sleep(300);await checkPacked(3);
@@ -2989,9 +2989,9 @@ async function checkKnowMeCompactAlignment(){
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',...to,button:'left',clickCount:1});
   const dragged=(await notes()).find(card=>card.id===created[0].id);
   assert(dragged.x!==created[0].x||dragged.y!==created[0].y);
-  assert.equal(dragged.x%8,0);assert.equal(dragged.y%8,0);
+  assert.equal(dragged.x%12,0);assert.equal(dragged.y%12,0);
   const movedBoxes=await geometry();
-  assert(movedBoxes.every((a,i)=>movedBoxes.slice(i+1).every(b=>a.right+8<=b.left+.1||b.right+8<=a.left+.1||a.bottom+8<=b.top+.1||b.bottom+8<=a.top+.1)),'manual snapped dragging retains the 8px collision margin');
+  assert(movedBoxes.every((a,i)=>movedBoxes.slice(i+1).every(b=>a.right+12<=b.left+.1||b.right+12<=a.left+.1||a.bottom+12<=b.top+.1||b.bottom+12<=a.top+.1)),'manual snapped dragging retains the 12px collision margin');
   await pointerClick('#customer-story-tab');await evaluate("(async()=>{const {setLocale}=await import('/src/i18n.js');setLocale('zh')})()");
   await reload(JSON.stringify(original));
 }
@@ -3031,7 +3031,7 @@ async function checkKnowMeIntegration(){
     const metrics=await visualMetrics();
     assert(Math.abs(metrics.leftDifference)<.1,'title and content text have the same measured left edge');
     assert(metrics.plus&&metrics.plus.every(delta=>Math.abs(delta)<.1),'the actual plus path is centered horizontally and vertically');
-    assert.equal(metrics.backgroundColor,'rgb(247, 247, 247)');assert.match(metrics.backgroundImage,/rgb\(255, 255, 255\)/);assert.match(metrics.backgroundSize,/8px 8px/);assert.match(metrics.backgroundPosition,/0(px|%)/);
+    assert.equal(metrics.backgroundColor,'rgb(247, 247, 247)');assert.match(metrics.backgroundImage,/rgb\(255, 255, 255\)/);assert.match(metrics.backgroundSize,/12px 12px/);assert.match(metrics.backgroundPosition,/0(px|%)/);
     assert.equal(metrics.successPrompt,false,'Know Me does not show an information-saved success prompt');
     for(const selector of [title,content,'[data-know-me-id="note-a"] [data-know-me-action="palette"]']){
       await send('Input.dispatchMouseEvent',{type:'mouseMoved',...await rect(selector)});
@@ -3153,7 +3153,7 @@ async function checkKnowMeIntegration(){
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',...moveTo,button:'left',clickCount:1});
   await poll(async()=>(await notes())[0].x!==beforeMove[0].x);
   const moved=(await notes())[0];
-  assert.equal(moved.x%8,0);assert.equal(moved.y%8,0);assert.equal(moved.title,beforeMove[0].title);assert(await boxes());
+  assert.equal(moved.x%12,0);assert.equal(moved.y%12,0);assert.equal(moved.title,beforeMove[0].title);assert(await boxes());
   assert(await evaluate(`(()=>{
     const card=document.querySelector('[data-know-me-id="note-a"]');let stage=card.parentElement;while(stage&&!getComputedStyle(stage).backgroundImage.includes('linear-gradient'))stage=stage.parentElement;
     const a=card.getBoundingClientRect(),b=stage.getBoundingClientRect(),s=getComputedStyle(stage);

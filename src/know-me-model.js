@@ -2,12 +2,17 @@ import { PALETTE, MIN_WIDTH, MAX_WIDTH, WIDTH } from './model.js';
 import { t } from './i18n.js';
 
 // One lattice for position, size and spacing, so neighbouring cards always line up.
-export const KNOW_ME_GRID = 8;
+export const KNOW_ME_GRID = 12;
 export const KNOW_ME_SIZE_GRID = KNOW_ME_GRID;
 export const KNOW_ME_GAP = KNOW_ME_GRID;
-export const KNOW_ME_MIN_WIDTH = MIN_WIDTH;
-export const KNOW_ME_MAX_WIDTH = MAX_WIDTH;
-export const KNOW_ME_DEFAULT_WIDTH = WIDTH;
+// Boards saved on the earlier 8px lattice stay put; only tighter cards are pushed to the full gap.
+export const KNOW_ME_LEGACY_GAP = 8;
+// Saved cards keep the shared 160..640 range; NOTE gestures and new cards use the lattice-aligned subset.
+export const KNOW_ME_MIN_WIDTH = Math.ceil(MIN_WIDTH/KNOW_ME_GRID)*KNOW_ME_GRID;
+export const KNOW_ME_MAX_WIDTH = Math.floor(MAX_WIDTH/KNOW_ME_GRID)*KNOW_ME_GRID;
+export const KNOW_ME_DEFAULT_WIDTH = Math.round(WIDTH/KNOW_ME_GRID)*KNOW_ME_GRID;
+// Neighbour edges within half a grid step win over the lattice so gaps stay exact.
+export const KNOW_ME_SNAP = KNOW_ME_GRID/2;
 export const KNOW_ME_MIN_HEIGHT = 120;
 export const KNOW_ME_MAX_HEIGHT = 200080;
 export const KNOW_ME_MAX_POSITION = 1000000;
@@ -23,6 +28,33 @@ const visualOrder = (a,b) => a.y-b.y || a.x-b.x;
 const nextX = card => card.x+card.width+KNOW_ME_GAP;
 const nextY = card => card.y+card.height+KNOW_ME_GAP;
 
+function magnet(raw,candidates,fallback) {
+  let best = fallback, distance = Infinity;
+  for (const value of candidates) {
+    const delta = Math.abs(value-raw);
+    if (delta<=KNOW_ME_SNAP && delta<distance) { best = value; distance = delta; }
+  }
+  return best;
+}
+
+// Drop a moved card onto a neighbour's edge or exact gap when close, else onto the lattice.
+export function snapKnowMeMove(card,others) {
+  const xs = others.flatMap(o=>[o.x,nextX(o),o.x-KNOW_ME_GAP-card.width,o.x+o.width-card.width]).filter(x=>x>=0);
+  const ys = others.flatMap(o=>[o.y,nextY(o),o.y-KNOW_ME_GAP-card.height,o.y+o.height-card.height]).filter(y=>y>=0);
+  return {x:magnet(card.x,xs,snap(card.x)),y:magnet(card.y,ys,snap(card.y))};
+}
+
+// Resize so the right/bottom edge meets a neighbour's edge, size or gap when close, else the lattice.
+export function snapKnowMeResize(card,others,minHeight=KNOW_ME_MIN_HEIGHT) {
+  const fitsWidth = width => width>=KNOW_ME_MIN_WIDTH && width<=KNOW_ME_MAX_WIDTH;
+  const lowest = Math.max(KNOW_ME_MIN_HEIGHT,minHeight);
+  const fitsHeight = height => height>=lowest && height<=KNOW_ME_MAX_HEIGHT;
+  const widths = others.flatMap(o=>[o.width,o.x+o.width-card.x,o.x-KNOW_ME_GAP-card.x]).filter(fitsWidth);
+  const heights = others.flatMap(o=>[o.height,o.y+o.height-card.y,o.y-KNOW_ME_GAP-card.y]).filter(fitsHeight);
+  const width = Math.max(KNOW_ME_MIN_WIDTH,Math.min(KNOW_ME_MAX_WIDTH,snap(card.x+card.width)-card.x));
+  const height = Math.min(KNOW_ME_MAX_HEIGHT,ceilGrid(card.y+Math.max(lowest,card.height))-card.y);
+  return {width:magnet(card.width,widths,width),height:magnet(Math.max(lowest,card.height),heights,height)};
+}
 export function validateKnowMeCards(input) {
   if (!Array.isArray(input) || input.length > KNOW_ME_MAX_CARDS) throw new Error(t('信息卡片列表无效，最多 {max} 张。',{max:KNOW_ME_MAX_CARDS}));
   const ids = new Set();
@@ -62,9 +94,9 @@ export function layoutKnowMe(cards,priorityId=null,{snapToGrid=true}={}) {
   const placeEdge = snapToGrid ? ceilGrid : value=>value;
   for (const card of order) {
     let collisions;
-    while ((collisions = placed.filter(other=>knowMeOverlaps(card,other))).length) {
-      if (snapToGrid) card.x = snap(card.x);
-      const top = placeEdge(Math.max(...collisions.map(nextY)));
+    while ((collisions = placed.filter(other=>knowMeOverlaps(card,other,KNOW_ME_LEGACY_GAP))).length) {
+      // Push exactly one gap below the blocker so stacked neighbours keep the shared spacing.
+      const top = Math.max(...collisions.map(nextY));
       if (top <= KNOW_ME_MAX_POSITION) { card.y = top; continue; }
       const columns = [...new Set([0,...placed.map(other=>placeEdge(nextX(other)))])]
         .filter(x=>x<=KNOW_ME_MAX_POSITION).sort((a,b)=>a-b);
@@ -72,7 +104,7 @@ export function layoutKnowMe(cards,priorityId=null,{snapToGrid=true}={}) {
       for (const x of columns) {
         const candidate = {...card,x,y:0};
         let blockers;
-        while ((blockers = placed.filter(other=>knowMeOverlaps(candidate,other))).length) {
+        while ((blockers = placed.filter(other=>knowMeOverlaps(candidate,other,KNOW_ME_LEGACY_GAP))).length) {
           candidate.y = placeEdge(Math.max(...blockers.map(nextY)));
           if (candidate.y > KNOW_ME_MAX_POSITION) break;
         }
@@ -160,8 +192,9 @@ export function arrangeKnowMeCards(cards,availableWidth,visualCards=cards,measur
   const source = validateKnowMeCards(cards), positions = new Map(validateKnowMeCards(visualCards).map(card=>[card.id,card]));
   if (!Number.isFinite(availableWidth) || availableWidth<=0) throw new Error(t('信息卡片位置和尺寸无效。'));
   // Legacy cards are rounded up onto the lattice so arranged cards share edges and gaps.
-  const aligned = source.map(card=>({...card,width:Math.min(KNOW_ME_MAX_WIDTH,ceilGrid(card.width)),height:ceilGrid(card.height)}));
-  const measured = aligned.map(card=>({...card,height:ceilGrid(Math.max(card.height,measureHeight(card)))}));
+  const fitHeight = height=>Math.min(KNOW_ME_MAX_HEIGHT,ceilGrid(height));
+  const aligned = source.map(card=>({...card,width:Math.min(KNOW_ME_MAX_WIDTH,ceilGrid(card.width)),height:fitHeight(card.height)}));
+  const measured = aligned.map(card=>({...card,height:fitHeight(Math.max(card.height,measureHeight(card)))}));
   pack([...measured].sort((a,b)=>visualOrder(positions.get(a.id)??a,positions.get(b.id)??b)),availableWidth);
   return validateKnowMeCards(aligned.map((card,index)=>({...card,x:measured[index].x,y:measured[index].y})));
 }

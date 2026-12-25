@@ -1,7 +1,7 @@
-import { PALETTE, MIN_WIDTH, MAX_WIDTH, WIDTH } from './model.js';
+import { PALETTE, MIN_WIDTH } from './model.js';
 import { t, subscribe } from './i18n.js';
 import { afterSave } from './save-result.js';
-import { KNOW_ME_GRID, KNOW_ME_SIZE_GRID, KNOW_ME_MIN_HEIGHT, KNOW_ME_MAX_TITLE, KNOW_ME_MAX_CONTENT, KNOW_ME_MAX_CARDS, KNOW_ME_BACKGROUNDS, layoutKnowMe, validateKnowMeCards, responsiveKnowMeLayout, knowMeNextSlot, arrangeKnowMeCards } from './know-me-model.js';
+import { KNOW_ME_GRID, KNOW_ME_SIZE_GRID, KNOW_ME_MIN_HEIGHT, KNOW_ME_MAX_TITLE, KNOW_ME_MAX_CONTENT, KNOW_ME_MAX_CARDS, KNOW_ME_BACKGROUNDS, KNOW_ME_MIN_WIDTH, KNOW_ME_MAX_WIDTH, KNOW_ME_DEFAULT_WIDTH, layoutKnowMe, snapKnowMeMove, snapKnowMeResize, validateKnowMeCards, responsiveKnowMeLayout, knowMeNextSlot, arrangeKnowMeCards } from './know-me-model.js';
 
 export { layoutKnowMe, knowMeOverlaps } from './know-me-model.js';
 const snap = value => Math.max(0, Math.round(value / KNOW_ME_GRID) * KNOW_ME_GRID);
@@ -364,10 +364,10 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
       let slot;
       try {
         const obstacles = cards.map(card=>({...card,height:Math.max(card.height,measureHeight(card))}));
-        slot = knowMeNextSlot(obstacles,availableWidth(),WIDTH,KNOW_ME_MIN_HEIGHT);
+        slot = knowMeNextSlot(obstacles,availableWidth(),KNOW_ME_DEFAULT_WIDTH,KNOW_ME_MIN_HEIGHT);
       } catch (error) { report(error); return; }
       historyGroup = null;
-      const card = {id:win.crypto.randomUUID(),title:'',content:'',color:'#8DC8E8',x:slot.x,y:slot.y,width:WIDTH,height:KNOW_ME_MIN_HEIGHT};
+      const card = {id:win.crypto.randomUUID(),title:'',content:'',color:'#8DC8E8',x:slot.x,y:slot.y,width:KNOW_ME_DEFAULT_WIDTH,height:KNOW_ME_MIN_HEIGHT};
       cards.push(card); paint(null,{persistLayout:false}); localize();
       const input = elements.get(card.id).querySelector('input');
       input.focus(); input.scrollIntoView({block:'nearest',inline:'nearest'}); flush();
@@ -423,7 +423,7 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
     if (button.dataset.knowMeField === 'title') {
       card.x = snap(projection.x+dx); card.y = snap(projection.y+dy);
     } else {
-      card.width = Math.max(MIN_WIDTH,Math.min(MAX_WIDTH,snapSize(card.width+dx)));
+      card.width = Math.max(KNOW_ME_MIN_WIDTH,Math.min(KNOW_ME_MAX_WIDTH,snapSize(card.width+dx)));
       card.height = ceilSize(Math.max(KNOW_ME_MIN_HEIGHT,card.height+dy,minimumHeight(elements.get(card.id),card.width)));
     }
     paint(card.id,{manual:true}); flush();
@@ -443,11 +443,11 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
     const id = button.closest('[data-know-me-id]').dataset.knowMeId;
     const action = button.dataset.knowMeAction==='resize' ? 'resize' : 'move';
     historyGroup = `know-me:${action}:${id}:${win.crypto.randomUUID()}`;
-    gesture = {id,action,button,pointerId:event.pointerId,clientX:event.clientX,clientY:event.clientY,scrollX:scroll.scrollLeft,scrollY:scroll.scrollTop,base:clone(cards),projection:clone(displayed.find(card=>card.id===id)),moved:false};
+    gesture = {id,action,button,pointerId:event.pointerId,clientX:event.clientX,clientY:event.clientY,scrollX:scroll.scrollLeft,scrollY:scroll.scrollTop,base:clone(cards),projection:clone(displayed.find(card=>card.id===id)),others:clone(displayed.filter(card=>card.id!==id)),moved:false};
     button.setPointerCapture(event.pointerId); button.focus();
   });
   listen(doc,'pointerdown',event=>{ if (!backgroundTools.contains(event.target)) closeBackground(); });
-  listen(root,'pointermove',event=>{
+  listen(doc,'pointermove',event=>{
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     const dx = event.clientX-gesture.clientX+scroll.scrollLeft-gesture.scrollX;
     const dy = event.clientY-gesture.clientY+scroll.scrollTop-gesture.scrollY;
@@ -456,10 +456,12 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
     root.classList.add('know-me-manipulating');
     cards = clone(gesture.base);
     const card = cardFor(gesture.id);
-    if (gesture.action === 'move') { card.x = snap(gesture.projection.x+dx); card.y = snap(gesture.projection.y+dy); }
+    const {projection,others} = gesture;
+    if (gesture.action === 'move') Object.assign(card,snapKnowMeMove({...projection,x:projection.x+dx,y:projection.y+dy},others));
     else {
-      card.width = Math.max(MIN_WIDTH,Math.min(MAX_WIDTH,snapSize(card.width+dx)));
-      card.height = ceilSize(Math.max(KNOW_ME_MIN_HEIGHT,card.height+dy,minimumHeight(elements.get(card.id),card.width)));
+      const width = snapKnowMeResize({...projection,width:card.width+dx,height:KNOW_ME_MIN_HEIGHT},others).width;
+      const height = Math.max(KNOW_ME_MIN_HEIGHT,card.height+dy);
+      Object.assign(card,{width},snapKnowMeResize({...projection,width,height},others,minimumHeight(elements.get(card.id),width)));
     }
     paint(card.id,{manual:true});
   });
@@ -477,9 +479,9 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
       if (!cancel) flush();
     }
   }
-  listen(root,'pointerup',event=>finishGesture(event));
-  listen(root,'pointercancel',event=>finishGesture(event,true));
-  listen(root,'lostpointercapture',event=>finishGesture(event,true));
+  // Capture can be dropped mid-gesture; document listeners keep tracking until the pointer is released.
+  listen(doc,'pointerup',event=>finishGesture(event));
+  listen(doc,'pointercancel',event=>finishGesture(event,true));
   const observer = new win.ResizeObserver(()=>{
     if (destroyed || gesture?.moved || !scroll.clientWidth) return;
     const width = availableWidth();
