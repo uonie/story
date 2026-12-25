@@ -47,7 +47,7 @@ test('horizontal and vertical cards stay aligned, collision free and stable afte
   assert.equal(layout[0].y,0);
   assert.equal(layout[1].x,240);
   assert.equal(layout[1].y,0,'horizontal neighbor stays put');
-  assert.equal(layout[2].y,418,'vertical neighbor moves below measured content on a visible grid line');
+  assert.equal(layout[2].y,416,'vertical neighbor moves below measured content on a visible grid line');
   assert.deepEqual(layoutKnowMe(layout),layout);
   assert.equal(original[0].height,136);
 });

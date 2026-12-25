@@ -1,9 +1,10 @@
 import { PALETTE, MIN_WIDTH, MAX_WIDTH, WIDTH } from './model.js';
 import { t } from './i18n.js';
 
-export const KNOW_ME_GRID = 19;
-export const KNOW_ME_SIZE_GRID = 8;
-export const KNOW_ME_GAP = 8;
+// One lattice for position, size and spacing, so neighbouring cards always line up.
+export const KNOW_ME_GRID = 8;
+export const KNOW_ME_SIZE_GRID = KNOW_ME_GRID;
+export const KNOW_ME_GAP = KNOW_ME_GRID;
 export const KNOW_ME_MIN_WIDTH = MIN_WIDTH;
 export const KNOW_ME_MAX_WIDTH = MAX_WIDTH;
 export const KNOW_ME_DEFAULT_WIDTH = WIDTH;
@@ -158,7 +159,9 @@ export function knowMeNextSlot(cards,availableWidth,width=28,height=28) {
 export function arrangeKnowMeCards(cards,availableWidth,visualCards=cards,measureHeight=card=>card.height) {
   const source = validateKnowMeCards(cards), positions = new Map(validateKnowMeCards(visualCards).map(card=>[card.id,card]));
   if (!Number.isFinite(availableWidth) || availableWidth<=0) throw new Error(t('信息卡片位置和尺寸无效。'));
-  const measured = source.map(card=>({...card,height:Math.max(card.height,measureHeight(card))}));
+  // Legacy cards are rounded up onto the lattice so arranged cards share edges and gaps.
+  const aligned = source.map(card=>({...card,width:Math.min(KNOW_ME_MAX_WIDTH,ceilGrid(card.width)),height:ceilGrid(card.height)}));
+  const measured = aligned.map(card=>({...card,height:ceilGrid(Math.max(card.height,measureHeight(card)))}));
   pack([...measured].sort((a,b)=>visualOrder(positions.get(a.id)??a,positions.get(b.id)??b)),availableWidth);
-  return validateKnowMeCards(source.map((card,index)=>({...card,x:measured[index].x,y:measured[index].y})));
+  return validateKnowMeCards(aligned.map((card,index)=>({...card,x:measured[index].x,y:measured[index].y})));
 }

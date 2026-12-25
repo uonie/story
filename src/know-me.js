@@ -5,6 +5,8 @@ import { KNOW_ME_GRID, KNOW_ME_SIZE_GRID, KNOW_ME_MIN_HEIGHT, KNOW_ME_MAX_TITLE,
 
 export { layoutKnowMe, knowMeOverlaps } from './know-me-model.js';
 const snap = value => Math.max(0, Math.round(value / KNOW_ME_GRID) * KNOW_ME_GRID);
+// Card top/bottom border; the content area fills the rest so no card background shows below it.
+const CARD_CHROME = 2;
 const ceilSize = value => Math.ceil(value / KNOW_ME_SIZE_GRID) * KNOW_ME_SIZE_GRID;
 const snapSize = value => Math.max(0,Math.round(value/KNOW_ME_SIZE_GRID)*KNOW_ME_SIZE_GRID);
 const clone = value => structuredClone(value);
@@ -129,7 +131,7 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
     element.style.width = `${width}px`;
     content.style.height = '0px';
     const height = Math.max(76,content.scrollHeight);
-    const minimum = ceilSize(Math.max(KNOW_ME_MIN_HEIGHT,element.querySelector('.know-me-heading').offsetHeight+height+8));
+    const minimum = ceilSize(Math.max(KNOW_ME_MIN_HEIGHT,element.querySelector('.know-me-heading').offsetHeight+height+CARD_CHROME));
     element.style.width = previousWidth;
     content.style.height = previousHeight;
     measurements.set(id,{width,content:content.value,height:minimum});
@@ -159,7 +161,7 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
       element.style.width = `${card.width}px`; element.style.height = `${card.height}px`;
       element.style.setProperty('--know-me-color',card.color);
       element.querySelector('.know-me-color').style.background = card.color;
-      element.querySelector('textarea').style.height = `${card.height-element.querySelector('.know-me-heading').offsetHeight-8}px`;
+      element.querySelector('textarea').style.height = `${card.height-element.querySelector('.know-me-heading').offsetHeight-CARD_CHROME}px`;
     }
     for (const [id,element] of elements) {
       if (!cardFor(id)) { element.remove(); elements.delete(id); measurements.delete(id); }
@@ -421,8 +423,8 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
     if (button.dataset.knowMeField === 'title') {
       card.x = snap(projection.x+dx); card.y = snap(projection.y+dy);
     } else {
-      card.width = Math.max(MIN_WIDTH,Math.min(MAX_WIDTH,card.width+dx));
-      card.height = Math.max(KNOW_ME_MIN_HEIGHT,card.height+dy,minimumHeight(elements.get(card.id),card.width));
+      card.width = Math.max(MIN_WIDTH,Math.min(MAX_WIDTH,snapSize(card.width+dx)));
+      card.height = ceilSize(Math.max(KNOW_ME_MIN_HEIGHT,card.height+dy,minimumHeight(elements.get(card.id),card.width)));
     }
     paint(card.id,{manual:true}); flush();
     elements.get(card.id).scrollIntoView({block:'nearest',inline:'nearest'});
