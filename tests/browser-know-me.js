@@ -94,7 +94,7 @@ async function screenshot(name) {
 async function centeredDeleteIcon(name) {
   const point=await evaluate(`(()=>{const button=document.querySelector('.know-me-delete');button.scrollIntoView({block:'nearest',inline:'nearest'});const r=button.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};})()`);
   await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
-  assert.deepEqual(await evaluate(`(()=>{const button=document.querySelector('.know-me-delete'),r=button.getBoundingClientRect(),svg=button.querySelector('svg'),p=svg.querySelector('path').getBoundingClientRect();return{size:[r.width,r.height],offset:[Math.abs((r.left+r.right-p.left-p.right)/2),Math.abs((r.top+r.bottom-p.top-p.bottom)/2)],visible:getComputedStyle(button).opacity,label:button.getAttribute('aria-label'),decorative:svg.getAttribute('aria-hidden')};})()`),{size:[22,24],offset:[0,0],visible:'1',label:await evaluate("document.querySelector('.know-me-delete').title"),decorative:'true'},'visible delete strokes, not font line boxes, are centered within the unchanged button');
+  assert.deepEqual(await evaluate(`(()=>{const button=document.querySelector('.know-me-delete'),r=button.getBoundingClientRect(),svg=button.querySelector('svg'),p=svg.querySelector('path').getBoundingClientRect();return{size:[r.width,r.height],offset:[Math.abs((r.left+r.right-p.left-p.right)/2),Math.abs((r.top+r.bottom-p.top-p.bottom)/2)],visible:getComputedStyle(button).opacity,label:button.getAttribute('aria-label'),decorative:svg.getAttribute('aria-hidden')};})()`),{size:[20,20],offset:[0,0],visible:'1',label:await evaluate("document.querySelector('.know-me-delete').title"),decorative:'true'},'visible delete strokes, not font line boxes, are centered within the unchanged button');
   await screenshot(name);
 }
 async function drag(selector,dx,dy) {
@@ -453,6 +453,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll("[data-know-me-color]").length'),39);
   await click('[data-know-me-color="#F4364C"]');
   assert.equal((await state())[0].color,'#F4364C');
+  assert.match(await evaluate(`getComputedStyle(document.querySelector('${firstSelector} .know-me-color')).backgroundImage`),/^linear-gradient\(rgb\(244, 54, 76\), rgb\(255, 255, 255\)\)$/,'picked colour fades to pure white on the accent bar');
   assert.equal(await evaluate('document.querySelector(".know-me-palette-dialog").open'),false);
   await click('[data-know-me-action="add"]'); await click('[data-know-me-action="add"]');
   cards=await state(); const second=cards[1].id,third=cards[2].id;

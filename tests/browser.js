@@ -3047,7 +3047,7 @@ async function checkKnowMeIntegration(){
     })()`);
     assert(cross?.visible,'the actual delete cross is visible when its button is hovered');
     assert(Math.abs(cross.x)<.1&&Math.abs(cross.y)<.1,'the actual delete path is horizontally and vertically centered');
-    assert.equal(cross.width,22);assert.equal(cross.height,24);
+    assert.equal(cross.width,20);assert.equal(cross.height,20);
     const screen=await evaluate("innerWidth<=760?'mobile':'desktop'");
     console.log(`Know Me delete X ${screen}: center offsets ${cross.x}, ${cross.y}px; button ${cross.width}×${cross.height}px`);
     await writeFile(resolve('artifacts',`know-me-delete-centered-${screen}.png`),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));

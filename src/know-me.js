@@ -160,7 +160,6 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
       element.style.left = `${card.x}px`; element.style.top = `${card.y}px`;
       element.style.width = `${card.width}px`; element.style.height = `${card.height}px`;
       element.style.setProperty('--know-me-color',card.color);
-      element.querySelector('.know-me-color').style.background = card.color;
       element.querySelector('textarea').style.height = `${card.height-element.querySelector('.know-me-heading').offsetHeight-CARD_CHROME}px`;
     }
     for (const [id,element] of elements) {
