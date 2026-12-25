@@ -8,13 +8,14 @@ export const ARCHITECTURE_SHAPES = Object.freeze(['service','database']);
 export const ARCHITECTURE_TITLE_LIMIT = 100;
 export const ARCHITECTURE_COORDINATE_LIMIT = 1000000;
 export const ARCH_LIMITS = Object.freeze({shapes:2000,edges:4000,text:500,label:200,points:50,size:100000,bytes:5*1024*1024});
-export const ARCH_ROUTES = Object.freeze(['orthogonal','straight']);
+export const ARCH_ROUTES = Object.freeze(['orthogonal','straight','bezier']);
+export const ARCH_ARROWS = Object.freeze(['none','end','both']);
 export const ARCH_LINK_TYPES = Object.freeze(['wiki','node','track','card']);
 export const ARCH_SIDES = Object.freeze(['t','r','b','l']);
 export const ARCH_LINK_LIMIT = 20;
 
 const STYLE_KEYS = Object.freeze({fill:'color',stroke:'color',fc:'color',sw:[0,20],fs:[6,96],fw:[100,900],dash:'dash',bold:'flag'});
-const EDGE_STYLE_KEYS = Object.freeze({stroke:'color',sw:[0,20],dash:'dash'});
+const EDGE_STYLE_KEYS = Object.freeze({stroke:'color',sw:[0,20],dash:'dash',arrow:'arrow'});
 const META_KEYS = Object.freeze(['grid','snap','gridSize','defaultRoute','bg']);
 
 const isId = value => typeof value === 'string' && !!value.trim() && value.length <= 100;
@@ -53,6 +54,7 @@ function validateStyle(style,keys) {
     if (!rule) fail('style');
     if (rule === 'color' ? !(typeof value === 'string' && (value === 'none' || /^#[0-9a-f]{3,8}$/i.test(value))) :
       rule === 'dash' ? !(typeof value === 'string' && /^[0-9. ]{0,20}$/.test(value)) :
+      rule === 'arrow' ? !ARCH_ARROWS.includes(value) :
       rule === 'flag' ? !(value === 0 || value === 1 || typeof value === 'boolean') :
       !(typeof value === 'number' && value >= rule[0] && value <= rule[1])) fail('style');
     out[key] = value;

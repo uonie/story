@@ -1,14 +1,14 @@
 // ARCH v3 editor: adapts the vendored AntV X6 graph to the v2 diagram model. Loaded lazily by architecture.js.
 import { attr, getLocale, subscribe, t, ui } from './i18n.js';
 import { SHAPES, GROUPS, DEF_STYLE, GLYPH, shapeName, shapeText } from './architecture-shapes.js';
-import { ARCH_LIMITS, ARCH_LINK_LIMIT, architectureCellCount, architectureLinkFields, architectureLinkHref, architectureLinkKey, architectureShapeLinks, architectureTitle, isArchitectureV2, makeShape, migrateArchitectureV1,
+import { ARCH_ARROWS, ARCH_LIMITS, ARCH_LINK_LIMIT, architectureCellCount, architectureLinkFields, architectureLinkHref, architectureLinkKey, architectureShapeLinks, architectureTitle, isArchitectureV2, makeShape, migrateArchitectureV1,
   newArchitectureDoc, parseArchitectureImport, resolveArchitectureLink, uid, validateArchitectureDoc } from './architecture-model.js';
 import { clearDraft, loadDraft, saveDraft } from './architecture-cache.js';
 import { afterSave, fitSaveTip, paintSaveChip, SAVE_FAILED, saveChip } from './save-result.js';
 import { PALETTE } from './model.js';
 import { appFullscreen, FULLSCREEN_ICON } from './fullscreen.js';
 
-const ACC = '#0969da';
+const ACC = '#ff0071';
 const LINK_ICON = 'M-3 1.5l3-3 M-1.5-3.5l1-1a2.1 2.1 0 0 1 3 3l-1 1 M1.5 3.5l-1 1a2.1 2.1 0 0 1-3-3l1-1';
 const VIRTUAL_AT = 500, SNAP = 10, PANELS_KEY = 'udon.arch.panels.v1';
 const RANK = kind => SHAPES[kind]?.ct ? SHAPES[kind].rank ?? 9 : 99;
@@ -35,30 +35,50 @@ const tick = value => {
   return ((n>>16)*.299+((n>>8)&255)*.587+(n&255)*.114) > 155 ? '#263b30' : '#ffffff';
 };
 
+// React Flow "System diagram" look: white service cards with a light border and a tinted icon square,
+// dashed tinted zones, thin grey curved connectors.
+const CARD_BORDER = '#E4E4E7', CARD_TEXT = '#1A1A1A', MUTED = '#71717A', EDGE_STROKE = '#B1B3B3';
+const SHADOW = {name:'dropShadow',args:{dx:0,dy:1,blur:2,color:'#000000',opacity:.08}};
+// Wide Cloud tiles (and the v1 cards) put the icon and title inside the card; square tiles keep the caption below.
+const cardLayout = (d,w,h) => !!(d.card || (d.tile && w >= h*1.6));
+const labelBelow = (d,w,h) => !cardLayout(d,w,h) && !!(d.tile || d.lbl === 'below');
+
 function geomAttrs(shape) {
   const d = def(shape.kind), {w,h} = shape, out = {body:{d:d.path(w,h)},deco:{d:d.deco ? d.deco(w,h) : 'M0 0'},badge:{transform:`translate(${w-4},4)`}};
-  if (d.tile || d.lbl === 'below') {
-    const k = Math.min(w,h)*.52/24;
+  if (cardLayout(d,w,h)) {
+    const s = Math.max(12,Math.min(30,h-12)), y = (h-s)/2, k = s*.47/24;
+    out.iconBg = {x:10,y,width:s,height:s,rx:Math.min(6,s/5),ry:Math.min(6,s/5)};
+    out.glyph = {transform:`translate(${10+(s-24*k)/2},${y+(s-24*k)/2}) scale(${k})`};
+    out.label = {x:18+s,y:h/2,textAnchor:'start',textVerticalAnchor:'middle'};
+  } else if (d.tile) {
+    const s = Math.min(w,h)*.56, k = s*.47/24;
+    out.iconBg = {x:(w-s)/2,y:(h-s)/2,width:s,height:s,rx:Math.min(6,s/5),ry:Math.min(6,s/5)};
     out.glyph = {transform:`translate(${(w-24*k)/2},${(h-24*k)/2}) scale(${k})`};
     out.label = {x:w/2,y:h+6,textAnchor:'middle',textVerticalAnchor:'top'};
+  } else if (d.lbl === 'below') {
+    out.label = {x:w/2,y:h+6,textAnchor:'middle',textVerticalAnchor:'top'};
   } else if (d.ct) {
-    out.glyph = {transform:'translate(10,8) scale(0.67)'};
-    out.label = {x:d.icon ? 32 : 12,y:16,textAnchor:'start',textVerticalAnchor:'middle'};
-  } else if (d.card) {
-    out.glyph = {transform:'translate(12,12)'};
-    out.label = {x:w/2,y:h/2,textAnchor:'middle',textVerticalAnchor:'middle'};
+    out.glyph = {transform:'translate(12,11) scale(0.58)'};
+    out.label = {x:d.icon ? 32 : 12,y:18,textAnchor:'start',textVerticalAnchor:'middle'};
   } else out.label = {x:w/2,y:h/2,textAnchor:'middle',textVerticalAnchor:'middle'};
   return out;
 }
 
 function nodeAttrs(shape,linkState) {
   const links = architectureShapeLinks(shape), d = def(shape.kind), st = styleOf(shape), geom = geomAttrs(shape), icon = d.tile || d.card ? d.glyph : d.ct ? d.icon : null;
+  const own = shape.style ?? {}, tint = st.stroke === 'none' ? MUTED : st.stroke, card = !!(d.tile || d.card), solid = !d.ct && st.fill !== 'none';
+  const body = card ? {fill:st.fill,stroke:CARD_BORDER,strokeWidth:1,strokeOpacity:null,fillOpacity:null}
+    : d.ct ? {fill:own.fill ?? tint,fillOpacity:own.fill ? null : .05,stroke:st.stroke,strokeOpacity:st.stroke === 'none' ? null : .6,strokeWidth:st.sw}
+    : {fill:st.fill,stroke:st.stroke,strokeWidth:st.sw,strokeOpacity:null,fillOpacity:null};
   return {
-    body:{...geom.body,fill:st.fill,stroke:st.stroke,strokeWidth:st.sw,strokeDasharray:st.dash || null,strokeLinejoin:'round',pointerEvents:st.fill === 'none' ? 'all' : null},
+    body:{...geom.body,...body,strokeDasharray:st.dash || null,strokeLinejoin:'round',pointerEvents:st.fill === 'none' ? 'all' : null,
+      class:card ? 'arch-card' : d.ct ? 'arch-zone' : solid ? 'arch-body' : 'arch-open'},
     deco:{...geom.deco,display:d.deco ? null : 'none',fill:'none',stroke:st.stroke,strokeWidth:st.sw,strokeDasharray:st.dash || null,strokeLinejoin:'round',pointerEvents:'none'},
-    glyph:icon && GLYPH[icon] ? {...geom.glyph,d:GLYPH[icon],fill:'none',stroke:st.stroke === 'none' ? '#454142' : st.stroke,
-      strokeWidth:d.tile ? 1.6 : 1.8,strokeLinecap:'round',strokeLinejoin:'round',display:null} : {display:'none'},
-    label:{...geom.label,text:shape.text ?? '',fontSize:st.fs,fill:st.fc,fontWeight:st.bold ? 700 : st.fw},
+    iconBg:card ? {...geom.iconBg,fill:tint,stroke:'none',display:null,pointerEvents:'none'} : {display:'none'},
+    glyph:icon && GLYPH[icon] ? {...geom.glyph,d:GLYPH[icon],fill:'none',stroke:card ? '#FFFFFF' : tint,
+      strokeWidth:card ? 2 : 2.2,strokeLinecap:'round',strokeLinejoin:'round',display:null,pointerEvents:'none'} : {display:'none'},
+    label:{...geom.label,text:shape.text ?? '',fontSize:st.fs,fill:card && !own.fc ? CARD_TEXT : st.fc,fontWeight:st.bold ? 700 : st.fw,
+      style:d.ct ? {textTransform:'uppercase',letterSpacing:'.02em'} : {textTransform:'none',letterSpacing:'normal'}},
     badge:{...geom.badge,display:links.length ? null : 'none',class:'arch-badge',cursor:'pointer'},
     badgeBg:{r:8,fill:linkState === false ? '#cf222e' : '#0e7c86',stroke:'#fff',strokeWidth:1.5},
     badgeIcon:{d:LINK_ICON,fill:'none',stroke:'#fff',strokeWidth:1.4,strokeLinecap:'round',display:links.length > 1 ? 'none' : null},
@@ -66,13 +86,58 @@ function nodeAttrs(shape,linkState) {
   };
 }
 
+// Saved connectors without an arrow setting keep their end arrowhead; new ones are created with arrow:'none'.
+const MARKER = {name:'block',width:7,height:5,offset:0};
 function edgeAttrs(style = {}) {
-  return {line:{stroke:style.stroke || '#454142',strokeWidth:style.sw || 1.25,strokeDasharray:style.dash || null,strokeLinejoin:'round',
-    targetMarker:{name:'block',width:7,height:5,offset:0},sourceMarker:null}};
+  const arrow = style.arrow || 'end';
+  return {line:{stroke:style.stroke || EDGE_STROKE,strokeWidth:style.sw || 1,strokeDasharray:style.dash || null,strokeLinejoin:'round',
+    targetMarker:arrow === 'none' ? null : MARKER,sourceMarker:arrow === 'both' ? MARKER : null}};
 }
-const edgeLabel = text => ({attrs:{label:{text,fontSize:12,fill:'#424a53'},
-  body:{fill:'#fff',stroke:'#d0d7de',rx:4,ry:4,refWidth:'140%',refHeight:'130%',refX:'-20%',refY:'-15%'}}});
-const router = route => route === 'straight' ? {name:'normal'} : {name:'archOrth'};
+const NEW_EDGE_STYLE = Object.freeze({arrow:'none'});
+const edgeLabel = text => ({attrs:{label:{text,fontSize:11,fill:'#3F3F46'},
+  body:{fill:'#fff',stroke:CARD_BORDER,rx:4,ry:4,refWidth:'140%',refHeight:'150%',refX:'-20%',refY:'-25%'}}});
+const ROUNDED = {name:'rounded',args:{radius:6}};
+const routing = route => route === 'bezier' ? {router:{name:'normal'},connector:{name:'archBezier'}}
+  : {router:route === 'straight' ? {name:'normal'} : {name:'archOrth'},connector:ROUNDED};
+const routeName = edge => edge.getConnector()?.name === 'archBezier' ? 'bezier' : edge.getRouter()?.name === 'normal' ? 'straight' : 'orthogonal';
+const newEdge = extra => ({shape:'edge',zIndex:EDGE_Z,attrs:edgeAttrs(NEW_EDGE_STYLE),...routing('bezier'),data:{style:{...NEW_EDGE_STYLE}},...extra});
+// xyflow's getBezierPath: control points leave each end perpendicular to its side (curvature .25).
+const SIDE_DIR = {t:[0,-1],r:[1,0],b:[0,1],l:[-1,0]};
+function controlOffset(distance,curvature = .25) {
+  return distance >= 0 ? .5*distance : curvature*25*Math.sqrt(-distance);
+}
+function controlPoint(p,side,q) {
+  const [dx,dy] = SIDE_DIR[side], along = dx ? (q.x-p.x)*dx : (q.y-p.y)*dy, off = controlOffset(along);
+  return {x:p.x+dx*off,y:p.y+dy*off};
+}
+function endSide(view,end,p,other) {
+  const node = end === 'source' ? view.sourceView?.cell : view.targetView?.cell;
+  if (node?.isNode?.()) return nearestSide(routeBox(node),p);
+  const dx = other.x-p.x, dy = other.y-p.y;
+  return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'r' : 'l') : (dy >= 0 ? 'b' : 't');
+}
+const fmt = n => +n.toFixed(2);
+function archBezier(sourcePoint,targetPoint,routePoints = [],options = {}) {
+  const view = this, pts = [sourcePoint,...routePoints,targetPoint];
+  const ss = endSide(view,'source',sourcePoint,pts[1]), ts = endSide(view,'target',targetPoint,pts[pts.length-2]);
+  let d = `M ${fmt(sourcePoint.x)} ${fmt(sourcePoint.y)}`;
+  if (!routePoints.length) {
+    const c1 = controlPoint(sourcePoint,ss,targetPoint), c2 = controlPoint(targetPoint,ts,sourcePoint);
+    d += ` C ${fmt(c1.x)} ${fmt(c1.y)} ${fmt(c2.x)} ${fmt(c2.y)} ${fmt(targetPoint.x)} ${fmt(targetPoint.y)}`;
+  } else {
+    // Through user bends: Catmull-Rom tangents inside, side-perpendicular tangents at both ends.
+    const tangent = i => {
+      if (i === 0) { const [dx,dy] = SIDE_DIR[ss], len = Math.hypot(pts[1].x-pts[0].x,pts[1].y-pts[0].y); return {x:dx*len,y:dy*len}; }
+      if (i === pts.length-1) { const [dx,dy] = SIDE_DIR[ts], len = Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y); return {x:-dx*len,y:-dy*len}; }
+      return {x:(pts[i+1].x-pts[i-1].x)/2,y:(pts[i+1].y-pts[i-1].y)/2};
+    };
+    for (let i = 0; i < pts.length-1; i++) {
+      const a = pts[i], b = pts[i+1], ta = tangent(i), tb = tangent(i+1);
+      d += ` C ${fmt(a.x+ta.x/3)} ${fmt(a.y+ta.y/3)} ${fmt(b.x-tb.x/3)} ${fmt(b.y-tb.y/3)} ${fmt(b.x)} ${fmt(b.y)}`;
+    }
+  }
+  return d;
+}
 // Point on side `side` of a bbox at fraction `f` (0..1) along it.
 const sidePoint = (box,side,f) => side === 't' ? {x:box.x+box.width*f,y:box.y} : side === 'b' ? {x:box.x+box.width*f,y:box.y+box.height}
   : side === 'l' ? {x:box.x,y:box.y+box.height*f} : {x:box.x+box.width,y:box.y+box.height*f};
@@ -97,7 +162,7 @@ function endInfo(edge,node,end) {
 // Area a connector must keep clear of: the bbox, plus the caption under shapes labelled below (actor, Cloud tiles).
 function routeBox(node) {
   const box = node.getBBox(), d = def(node.getData()?.kind), text = node.attr('label/text');
-  if (!(d.tile || d.lbl === 'below') || typeof text !== 'string' || !text) return {x:box.x,y:box.y,width:box.width,height:box.height};
+  if (!labelBelow(d,box.width,box.height) || typeof text !== 'string' || !text) return {x:box.x,y:box.y,width:box.width,height:box.height};
   const fs = Number(node.attr('label/fontSize')) || 12;
   return {x:box.x,y:box.y,width:box.width,height:box.height+6+text.split('\n').length*fs*1.2+4};
 }
@@ -275,6 +340,7 @@ function registerRouting(Graph) {
       return out;
     },true);
     Graph.registerRouter('archOrth',archOrth,true);
+    Graph.registerConnector('archBezier',archBezier,true);
     const builtin = Graph.unregisterConnectionPoint('boundary');
     Graph.registerConnectionPoint('boundary',builtin,true);
     // The visible outline on the anchor's side; below a caption (actor, Cloud tiles) the anchor itself, so arrows never cover text.
@@ -282,7 +348,7 @@ function registerRouting(Graph) {
       const node = nodeView.cell, anchor = line.end;
       if (!node?.isNode?.()) return anchor;
       const box = routeBox(node), side = nearestSide(box,anchor), d = def(node.getData()?.kind);
-      if (side === 'b' && box.height > node.getBBox().height+.5 && (d.tile || d.lbl === 'below')) return anchor;
+      if (side === 'b' && box.height > node.getBBox().height+.5 && labelBelow(d,node.getBBox().width,node.getBBox().height)) return anchor;
       const at = box[{t:'y',b:'y',l:'x',r:'x'}[side]]+(side === 'r' ? box.width : side === 'b' ? box.height : 0);
       if (Math.abs((side === 't' || side === 'b' ? anchor.y : anchor.x)-at) > 1) return builtin.call(this,line,nodeView,magnet,{sticky:true,...args},type);
       const p = outlinePoint(nodeView,anchor,side), out = anchor.clone();
@@ -294,6 +360,10 @@ function registerRouting(Graph) {
 
 function shapeSvg(kind,size = 30) {
   const d = def(kind), k = Math.min(size/d.w,size/d.h)*.9, w = d.w*k, h = d.h*k, st = {...DEF_STYLE,...d.style};
+  // Service cards show their React Flow-style icon square instead of a squashed card outline.
+  if ((d.tile || d.card) && GLYPH[d.glyph]) return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false">
+    <rect x="1" y="1" width="22" height="22" rx="5" fill="${st.stroke === 'none' ? '#71717A' : st.stroke}"/>
+    <path d="${GLYPH[d.glyph]}" transform="translate(5.5,5.5) scale(.54)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const glyphKey = d.tile || d.card ? d.glyph : d.ct ? d.icon : null;
   const deco = d.deco ? `<path d="${d.deco(w,h)}" fill="none" stroke="${st.stroke === 'none' ? '#8C8279' : st.stroke}" stroke-width="1.2"/>` : '';
   const glyph = glyphKey && GLYPH[glyphKey] ? `<path d="${GLYPH[glyphKey]}" transform="translate(${(w-24*Math.min(w,h)*.5/24)/2},${(h-24*Math.min(w,h)*.5/24)/2}) scale(${Math.min(w,h)*.5/24})" fill="none" stroke="${st.stroke === 'none' ? '#454142' : st.stroke}" stroke-width="1.8"/>` : '';
@@ -313,7 +383,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     registered = true;
     // The vendored bundle omits X6's built-in shapes, so 'arch' extends the plain Node model.
     try {
-      Graph.registerNode('arch',{markup:[{tagName:'path',selector:'body'},{tagName:'path',selector:'deco'},{tagName:'path',selector:'glyph'},
+      Graph.registerNode('arch',{markup:[{tagName:'path',selector:'body'},{tagName:'path',selector:'deco'},{tagName:'rect',selector:'iconBg'},{tagName:'path',selector:'glyph'},
         {tagName:'text',selector:'label'},{tagName:'g',selector:'badge',children:[{tagName:'circle',selector:'badgeBg'},{tagName:'path',selector:'badgeIcon'},{tagName:'text',selector:'badgeCount'}]}]},true);
     } catch { /* already registered */ }
     registerRouting(Graph);
@@ -444,8 +514,8 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
       data:compact({kind:shape.kind,style:shape.style,links:shapeLinks(shape)})};
   }
   function toEdge(edge) {
-    return {id:edge.id,shape:'edge',source:terminal(edge.src),target:terminal(edge.tgt),zIndex:EDGE_Z,router:router(edge.route),
-      connector:{name:'rounded',args:{radius:6}},vertices:edge.points ?? [],attrs:edgeAttrs(edge.style),
+    return {id:edge.id,shape:'edge',source:terminal(edge.src),target:terminal(edge.tgt),zIndex:EDGE_Z,...routing(edge.route),
+      vertices:edge.points ?? [],attrs:edgeAttrs(edge.style),
       labels:edge.label ? [edgeLabel(edge.label)] : [],data:compact({style:edge.style})};
   }
   function terminal(term) {
@@ -468,7 +538,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
   function edgeModel(edge) {
     const term = end => end?.cell ? {id:end.cell,...(terminalSide(end) && {side:terminalSide(end)})} : {x:Math.round(end?.x ?? 0),y:Math.round(end?.y ?? 0)};
     const text = edge.getLabels()[0]?.attrs?.label?.text, style = edge.getData()?.style;
-    return compact({id:edge.id,src:term(edge.getSource()),tgt:term(edge.getTarget()),route:edge.getRouter()?.name === 'normal' ? 'straight' : 'orthogonal',
+    return compact({id:edge.id,src:term(edge.getSource()),tgt:term(edge.getTarget()),route:routeName(edge),
       points:edge.getVertices().map(p => ({x:Math.round(p.x),y:Math.round(p.y)})),label:typeof text === 'string' && text ? text : undefined,
       style:style && Object.keys(style).length ? style : undefined});
   }
@@ -481,6 +551,24 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
   const modelJson = model => JSON.stringify({title:model.title,shapes:model.shapes,edges:model.edges,meta:model.meta});
 
   // ---------- graph lifecycle ----------
+  // Three dots ride each edge, as in React Flow's system diagram; mpath follows the live line path, so re-routing needs no update.
+  function addTrafficDots(view) {
+    if (!view?.cell?.isEdge?.() || !view.container || view.container.querySelector('.arch-dots')) return;
+    const line = view.selectors?.line ?? view.container.querySelectorAll('path')[1];
+    if (!line) return;
+    const NS = 'http://www.w3.org/2000/svg', id = `${drawerId}-line-${view.cell.id}`;
+    line.setAttribute('id',id);
+    const g = doc_.createElementNS(NS,'g');
+    g.setAttribute('class','arch-dots'); g.setAttribute('pointer-events','none');
+    for (const begin of ['0s','-0.714s','-1.428s']) {
+      const dot = doc_.createElementNS(NS,'circle'), motion = doc_.createElementNS(NS,'animateMotion'), path = doc_.createElementNS(NS,'mpath');
+      dot.setAttribute('r','3'); dot.setAttribute('class','arch-dot');
+      Object.entries({dur:'2.14s',begin,repeatCount:'indefinite'}).forEach(([k,v]) => motion.setAttribute(k,v));
+      path.setAttribute('href',`#${id}`);
+      motion.append(path); dot.append(motion); g.append(dot);
+    }
+    view.container.append(g);
+  }
   function mountGraph(model) {
     clearOverlays();
     graph?.dispose();
@@ -494,10 +582,10 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
       mousewheel:{enabled:true,modifiers:['ctrl','meta'],factor:1.1,minScale:.05,maxScale:4},
       scaling:{min:.05,max:4},
       interacting:readOnly ? false : {nodeMovable:true,edgeMovable:false,edgeLabelMovable:false,vertexMovable:true,vertexAddable:true,vertexDeletable:true},
-      connecting:{router:{name:'archOrth'},connector:{name:'rounded',args:{radius:6}},anchor:{name:'archSide'},
+      connecting:{...routing('bezier'),anchor:{name:'archSide'},
         connectionPoint:{name:'archBoundary'},
         allowBlank:false,allowLoop:false,allowEdge:false,allowMulti:true,highlight:true,snap:{radius:24},
-        createEdge:() => graph.createEdge({shape:'edge',zIndex:EDGE_Z,attrs:edgeAttrs(),router:{name:'archOrth'},connector:{name:'rounded',args:{radius:6}}}),
+        createEdge:() => graph.createEdge(newEdge()),
         validateConnection:({sourceCell,targetCell}) => !!targetCell && targetCell.isNode() && sourceCell !== targetCell},
       embedding:{enabled:!readOnly,findParent:'bbox',validate:({child,parent}) => !!SHAPES[parent.getData()?.kind]?.ct &&
         RANK(child.getData()?.kind) > RANK(parent.getData()?.kind)},
@@ -517,6 +605,12 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     try { graph.fromJSON({cells:toCells(model)}); } finally { applying--; }
     // Edges render as they are added, before their side-mates exist; route them again now that the whole diagram is known.
     for (const edge of graph.getEdges()) graph.findViewByCell(edge)?.update();
+    canvasHost.classList.toggle('arch-big',big);
+    if (!big) {
+      for (const edge of graph.getEdges()) addTrafficDots(graph.findViewByCell(edge));
+      graph.on('view:mounted',({view}) => addTrafficDots(view));
+      graph.on('edge:added',({edge}) => win.queueMicrotask(() => addTrafficDots(graph?.findViewByCell(edge))));
+    }
     graph.zoomToFit({padding:40,maxScale:1});
     graph.on('scale',() => { win.clearTimeout(zoomTimer); zoomTimer = win.setTimeout(updateZoom,60); });
     graph.on('node:click',({e,node}) => { if (e.target?.closest?.('.arch-badge')) openLinks(node,e); });
@@ -1053,7 +1147,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
     graph.cleanSelection?.();
     const box = graph.getCellsBBox(graph.getCells()) ?? {x:0,y:0,width:0,height:0}, pad = 20;
     const source = graph.view.svg, svg = source.cloneNode(true);
-    svg.querySelectorAll('.arch-conn-arrow,.arch-bend-add,.x6-widget-transform,.x6-widget-selection,.x6-cell-tools,.x6-port,.x6-graph-svg-decorator,.x6-graph-svg-overlay').forEach(el => el.remove());
+    svg.querySelectorAll('.arch-dots,.arch-conn-arrow,.arch-bend-add,.x6-widget-transform,.x6-widget-selection,.x6-cell-tools,.x6-port,.x6-graph-svg-decorator,.x6-graph-svg-overlay').forEach(el => el.remove());
     const viewport = svg.querySelector('.x6-graph-svg-viewport');
     viewport?.removeAttribute('transform');
     const x = box.x-pad, y = box.y-pad, w = Math.max(1,box.width+pad*2), h = Math.max(1,box.height+pad*2);
@@ -1243,8 +1337,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
       if (Math.hypot(event.clientX-connectDrag.x,event.clientY-connectDrag.y) < 4) return;
       if (graph.getEdges().length >= ARCH_LIMITS.edges) { showError(new Error(t('architecture.error.limit'))); endConnect(); return; }
       openDragBatch('connect');
-      connectDrag.edge = graph.addEdge({shape:'edge',zIndex:EDGE_Z,attrs:edgeAttrs(),router:{name:'archOrth'},connector:{name:'rounded',args:{radius:6}},
-        source:{cell:connectDrag.node.id,anchor:{name:'archSide',args:{side:connectDrag.side}}},target:{x:p.x,y:p.y}});
+      connectDrag.edge = graph.addEdge(newEdge({source:{cell:connectDrag.node.id,anchor:{name:'archSide',args:{side:connectDrag.side}}},target:{x:p.x,y:p.y}}));
     }
     const target = dropTarget(p,connectDrag.node);
     highlightDrop(target);
@@ -1290,8 +1383,7 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
       graph.startBatch('connect');
       const clone = cloneBeside(node,side);
       if (clone) {
-        graph.addEdge({shape:'edge',zIndex:EDGE_Z,attrs:edgeAttrs(),router:{name:'archOrth'},connector:{name:'rounded',args:{radius:6}},
-          source:{cell:node.id},target:{cell:clone.id}});
+        graph.addEdge(newEdge({source:{cell:node.id},target:{cell:clone.id}}));
         graph.cleanSelection(); graph.select(clone);
       }
       graph.stopBatch('connect');
@@ -1551,15 +1643,17 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
       const edge = edgeModel(cell), st = edge.style ?? {};
       props.innerHTML = `<h3>${label('edge')}</h3>
         ${field('label',`<input data-p="label" maxlength="${ARCH_LIMITS.label}" value="${esc(edge.label ?? '')}">`)}
-        ${field('route',`<select data-p="route"><option value="orthogonal"${edge.route === 'orthogonal' ? ' selected' : ''}>${esc(msg('orthogonal'))}</option>
-          <option value="straight"${edge.route === 'straight' ? ' selected' : ''}>${esc(msg('straight'))}</option></select>`)}
+        ${field('route',`<select data-p="route">${['bezier','orthogonal','straight'].map(route =>
+          `<option value="${route}"${edge.route === route ? ' selected' : ''}>${esc(msg(route))}</option>`).join('')}</select>`)}
+        ${field('arrow',`<select data-p="arrow">${ARCH_ARROWS.map(arrow =>
+          `<option value="${arrow}"${(st.arrow || 'end') === arrow ? ' selected' : ''}>${esc(msg(`arrow.${arrow}`))}</option>`).join('')}</select>`)}
         <div class="arch-row arch-sides">
           ${field('sourceSide',sideSelect('srcSide',edge.src.side,!edge.src.id))}
           ${field('targetSide',sideSelect('tgtSide',edge.tgt.side,!edge.tgt.id))}
         </div>
         <p class="arch-muted arch-hint">${label(edge.points?.length ? 'bendHintHas' : 'bendHint',{n:edge.points?.length ?? 0})}</p>
         ${edge.points?.length ? `<button type="button" class="arch-btn" data-p="clearBends">${label('clearBends')}</button>` : ''}
-        ${colorControls(['edgeStroke'],{edgeStroke:st.stroke ?? '#454142'})}<label class="arch-check"><input type="checkbox" data-p="edgeDash"${st.dash ? ' checked' : ''}>${label('dashed')}</label>
+        ${colorControls(['edgeStroke'],{edgeStroke:st.stroke ?? EDGE_STROKE})}<label class="arch-check"><input type="checkbox" data-p="edgeDash"${st.dash ? ' checked' : ''}>${label('dashed')}</label>
         <button type="button" class="arch-btn danger" data-p="delete">${label('delete')}</button>`;
     }
   }
@@ -1654,7 +1748,8 @@ export function createEditor(X6,{host,getDiagrams,getWikiPages = () => [],getMen
       if (key === 'dash') { updateNodeStyle(cell,{dash:target.checked ? '5 4' : undefined}); return; }
       if (['fill','stroke','fc'].includes(key)) { updateNodeStyle(cell,{[key]:target.value}); renderProps(); }
     } else {
-      if (key === 'route') { cell.setRouter(router(target.value)); renderProps(); return; }
+      if (key === 'route') { const next = routing(target.value); graph.startBatch('route'); cell.setRouter(next.router); cell.setConnector(next.connector); graph.stopBatch('route'); renderProps(); return; }
+      if (key === 'arrow') { updateEdgeStyle(cell,{arrow:target.value}); return; }
       if (key === 'srcSide' || key === 'tgtSide') {
         const which = key === 'srcSide' ? 'source' : 'target', end = which === 'source' ? cell.getSource() : cell.getTarget();
         if (!end?.cell) return;
