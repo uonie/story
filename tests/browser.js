@@ -2989,7 +2989,7 @@ async function checkKnowMeCompactAlignment(){
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',...to,button:'left',clickCount:1});
   const dragged=(await notes()).find(card=>card.id===created[0].id);
   assert(dragged.x!==created[0].x||dragged.y!==created[0].y);
-  assert.equal(dragged.x%19,0);assert.equal(dragged.y%19,0);
+  assert.equal(dragged.x%8,0);assert.equal(dragged.y%8,0);
   const movedBoxes=await geometry();
   assert(movedBoxes.every((a,i)=>movedBoxes.slice(i+1).every(b=>a.right+8<=b.left+.1||b.right+8<=a.left+.1||a.bottom+8<=b.top+.1||b.bottom+8<=a.top+.1)),'manual snapped dragging retains the 8px collision margin');
   await pointerClick('#customer-story-tab');await evaluate("(async()=>{const {setLocale}=await import('/src/i18n.js');setLocale('zh')})()");
@@ -3031,7 +3031,7 @@ async function checkKnowMeIntegration(){
     const metrics=await visualMetrics();
     assert(Math.abs(metrics.leftDifference)<.1,'title and content text have the same measured left edge');
     assert(metrics.plus&&metrics.plus.every(delta=>Math.abs(delta)<.1),'the actual plus path is centered horizontally and vertically');
-    assert.equal(metrics.backgroundColor,'rgb(247, 247, 247)');assert.match(metrics.backgroundImage,/rgb\(255, 255, 255\)/);assert.match(metrics.backgroundSize,/19px 19px/);assert.match(metrics.backgroundPosition,/0(px|%)/);
+    assert.equal(metrics.backgroundColor,'rgb(247, 247, 247)');assert.match(metrics.backgroundImage,/rgb\(255, 255, 255\)/);assert.match(metrics.backgroundSize,/8px 8px/);assert.match(metrics.backgroundPosition,/0(px|%)/);
     assert.equal(metrics.successPrompt,false,'Know Me does not show an information-saved success prompt');
     for(const selector of [title,content,'[data-know-me-id="note-a"] [data-know-me-action="palette"]']){
       await send('Input.dispatchMouseEvent',{type:'mouseMoved',...await rect(selector)});
@@ -3153,7 +3153,7 @@ async function checkKnowMeIntegration(){
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',...moveTo,button:'left',clickCount:1});
   await poll(async()=>(await notes())[0].x!==beforeMove[0].x);
   const moved=(await notes())[0];
-  assert.equal(moved.x%19,0);assert.equal(moved.y%19,0);assert.equal(moved.title,beforeMove[0].title);assert(await boxes());
+  assert.equal(moved.x%8,0);assert.equal(moved.y%8,0);assert.equal(moved.title,beforeMove[0].title);assert(await boxes());
   assert(await evaluate(`(()=>{
     const card=document.querySelector('[data-know-me-id="note-a"]');let stage=card.parentElement;while(stage&&!getComputedStyle(stage).backgroundImage.includes('linear-gradient'))stage=stage.parentElement;
     const a=card.getBoundingClientRect(),b=stage.getBoundingClientRect(),s=getComputedStyle(stage);
