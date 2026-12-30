@@ -185,3 +185,51 @@ export function createLinesDemo() {
   cross.forEach(([s, t, type], i) => edges.push({ id: `ldx-${i}`, source: `ld-${s}`, target: `ld-${t}`, type, order: 100 + i }));
   return { version: 1, nodes, edges };
 }
+
+// Floating switcher for the smoke demo: swaps schemes in place and mirrors them to the URL.
+export function mountLineSchemePanel(host, initial, onChange) {
+  let current = initial, collapsed = false;
+  const panel = document.createElement('aside');
+  panel.className = 'line-panel';
+  panel.setAttribute('aria-label', '连线方案');
+  const groups = [
+    ['base', '基础', { off: '原版', on: '新版' }],
+    ['color', '颜色', Object.fromEntries(Object.entries(LINE_COLORS).map(([key, c]) => [key, c.name]))],
+    ['weight', '线宽', Object.fromEntries(Object.entries(LINE_WEIGHTS).map(([key, w]) => [key, w.name]))],
+    ['select', '选中', { accent: '强调', focus: '聚焦', glow: '光晕' }]
+  ];
+  const last = { color: 'sage', weight: 'regular', select: 'focus', ...(initial || {}) };
+  const paint = () => {
+    panel.classList.toggle('collapsed', collapsed);
+    panel.querySelector('.line-panel-toggle').textContent = collapsed ? '连线方案 ▸' : '连线方案 ▾';
+    for (const button of panel.querySelectorAll('[data-group]')) {
+      const { group, value } = button.dataset;
+      const on = group === 'base' ? (value === 'on') === !!current : !!current && current[group] === value;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-pressed', on);
+      if (group !== 'base') button.disabled = !current;
+    }
+  };
+  panel.innerHTML = `<button type="button" class="line-panel-toggle"></button><div class="line-panel-body">${groups.map(([group, label, options]) =>
+    `<div class="line-panel-row"><span>${label}</span>${Object.entries(options).map(([value, text]) =>
+      `<button type="button" data-group="${group}" data-value="${value}"${group === 'color' ? ` style="--sw:${LINE_COLORS[value].line}"` : ''}>${group === 'color' ? '<i></i>' : ''}${text}</button>`).join('')}</div>`).join('')}</div>`;
+  panel.addEventListener('pointerdown', event => event.stopPropagation());
+  panel.addEventListener('click', event => {
+    event.stopPropagation();
+    if (event.target.closest('.line-panel-toggle')) { collapsed = !collapsed; paint(); return; }
+    const button = event.target.closest('[data-group]');
+    if (!button || button.disabled) return;
+    const { group, value } = button.dataset;
+    if (group === 'base') current = value === 'on' ? { ...last } : null;
+    else current = { ...current, [group]: value };
+    if (current) { Object.assign(last, current); current.key = `${current.color}-${current.weight}-${current.select}`; }
+    const params = new URLSearchParams(location.search);
+    if (current) params.set('lines', current.key); else params.delete('lines');
+    history.replaceState(history.state, '', `${location.pathname}?${params.toString().replace(/=(?=&|$)/g, '')}${location.hash}`);
+    onChange(current);
+    paint();
+  });
+  host.append(panel);
+  paint();
+  return panel;
+}

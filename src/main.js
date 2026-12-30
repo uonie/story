@@ -19,8 +19,8 @@ import { adaptSharedCustomer } from './shared-adapter.js';
 import { appFullscreen, FULLSCREEN_ICON } from './fullscreen.js';
 import { homeNotice } from './home-notice.js';
 import { MIN_ZOOM, MAX_ZOOM, RAIL_KEY, pinchCamera, railCollapsed } from './touch-gestures.js';
-import { parseLineScheme, lineSchemeStyle, routeRearRelationships, placeRelationshipChips, createLinesDemo } from './line-smoke.js';
-const lineScheme=parseLineScheme(location.search),linesDemo=new URLSearchParams(location.search).has('linesDemo');
+import { parseLineScheme, lineSchemeStyle, routeRearRelationships, placeRelationshipChips, createLinesDemo, mountLineSchemePanel } from './line-smoke.js';
+let lineScheme=parseLineScheme(location.search);const linesPanel=new URLSearchParams(location.search).has('lines'),linesDemo=new URLSearchParams(location.search).has('linesDemo');
 
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => crypto.randomUUID();
@@ -205,11 +205,16 @@ if(hosted){
 }
 const viewport = $('#viewport');
 const nodeLayer = $('#nodes'), edgeLayer = $('#edges'), world = $('#world'), zoomLabel = $('#zoom-label');
-if(lineScheme){
-  edgeLayer.classList.add('lines-smoke',`ls-${lineScheme.select}`);
-  edgeLayer.setAttribute('style',lineSchemeStyle(lineScheme));
-  edgeLayer.dataset.lines=lineScheme.key;
+function applyLineScheme(scheme){
+  lineScheme=scheme;
+  edgeLayer.classList.remove('lines-smoke','ls-accent','ls-focus','ls-glow','has-active');
+  if(!scheme){edgeLayer.removeAttribute('style');delete edgeLayer.dataset.lines;return;}
+  edgeLayer.classList.add('lines-smoke',`ls-${scheme.select}`);
+  edgeLayer.setAttribute('style',lineSchemeStyle(scheme));
+  edgeLayer.dataset.lines=scheme.key;
 }
+applyLineScheme(lineScheme);
+if(linesPanel||linesDemo)mountLineSchemePanel(viewport,lineScheme,scheme=>{applyLineScheme(scheme);render(true,false,false);});
 const dropMarker=$('#drop-marker'),dropMessage=$('#drop-message');
 viewport.tabIndex=0;
 viewport.setAttribute('role','region');
@@ -3480,6 +3485,7 @@ if(hosted){
   sharing=(await import('./customer-sharing.js')).createCustomerSharing({app,hosted,notify,onNavigation:renderNavigation,onIndex:()=>{renderCustomerRail();paintShareButton();}});
   void sharing.refresh();
 }
+if(linesDemo&&!selected&&data.nodes.some(node=>node.id==='ld-a')){selected='ld-a';selectedIds=new Set(['ld-a']);}
 render();
 restoreStoryCamera();
 if(hosted)hosted.attach({drafts:hasDrafts,onStatus:updateHostedStatus,notify,browseWhileSaving:event=>isDeferrableNavClick(event)||browseStoryWhileSaving(event),isPreparingSave:()=>!!pendingNodeTrack});
