@@ -9,9 +9,9 @@ export const LINE_COLORS = {
   lilac: { name: '淡紫', line: '#BAB2D8', accent: '#6A57CF', chip: '#F0EEF8', text: '#615B82' }
 };
 export const LINE_WEIGHTS = {
-  fine: { name: '细', solid: 1, dashed: 1, dash: '3 3', active: 1.75 },
-  regular: { name: '常规', solid: 1.5, dashed: 1.5, dash: '4 4', active: 2.25 },
-  bold: { name: '粗', solid: 2, dashed: 2, dash: '5 4', active: 3 }
+  fine: { name: '细', solid: 1, dashed: 1, dash: '3 3', active: 2, activeDash: '5 3' },
+  regular: { name: '常规', solid: 1.5, dashed: 1.5, dash: '4 4', active: 2.75, activeDash: '6 4' },
+  bold: { name: '粗', solid: 2, dashed: 2, dash: '5 4', active: 3.5, activeDash: '7 5' }
 };
 export const LINE_SELECTS = {
   accent: '强调：关联线变主色加粗，标签变色',
@@ -30,7 +30,7 @@ export function parseLineScheme(search) {
 
 export function lineSchemeStyle({ color, weight }) {
   const c = LINE_COLORS[color], w = LINE_WEIGHTS[weight];
-  return `--ln:${c.line};--la:${c.accent};--lchip:${c.chip};--ltext:${c.text};--lw-solid:${w.solid}px;--lw-dashed:${w.dashed}px;--lw-active:${w.active}px;--ldash:${w.dash}`;
+  return `--ln:${c.line};--la:${c.accent};--lchip:${c.chip};--ltext:${c.text};--lw-solid:${w.solid}px;--lw-dashed:${w.dashed}px;--lw-active:${w.active}px;--ldash:${w.dash};--ldash-active:${w.activeDash}`;
 }
 
 const overlapRange = (a1, a2, b1, b2, gap = 0) => Math.min(a1, a2) < Math.max(b1, b2) + gap && Math.max(a1, a2) + gap > Math.min(b1, b2);
