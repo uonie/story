@@ -28,7 +28,7 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
   const root = doc.createElement('section'), controller = new win.AbortController();
   root.className = 'know-me';
   if (readOnly) { root.classList.add('is-readonly'); root.dataset.readonly = 'true'; }
-  root.innerHTML = `<div class="know-me-error" role="alert" hidden><span></span><button type="button" data-know-me-action="retry"></button></div><div class="know-me-scroll"><div class="know-me-stage"><button type="button" class="know-me-add" data-know-me-action="add" data-know-me-label="添加信息卡片"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12"></path></svg></button></div></div><div class="know-me-background-tools"><div class="workspace-controls" role="group" data-know-me-label="customer.canvasControls"><button type="button" data-know-me-action="arrange" data-know-me-label="从左上角紧凑排列信息卡片"></button><button type="button" data-know-me-action="background" aria-expanded="false"></button></div><div class="know-me-background-menu" role="group" hidden>${[['matrix','浅色矩阵'],['white','纯白'],['dots','浅底斑点'],['gray','浅灰']].map(([id,label])=>`<button type="button" data-know-me-background="${id}" data-know-me-label="${label}"><span class="know-me-background-preview know-me-bg-${id}" aria-hidden="true"></span><span data-know-me-background-label="${label}"></span><span class="know-me-background-check" aria-hidden="true">✓</span></button>`).join('')}</div></div><dialog class="know-me-palette-dialog"><header><strong></strong><button type="button" data-know-me-action="close-palette">×</button></header><div class="know-me-palette"></div></dialog>`;
+  root.innerHTML = `<div class="know-me-error" role="alert" hidden><span></span><button type="button" data-know-me-action="retry"></button></div><div class="know-me-scroll"><div class="know-me-stage"><button type="button" class="know-me-add" data-know-me-action="add" data-know-me-label="添加信息卡片"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12"></path></svg></button></div></div><div class="know-me-background-tools"><div class="workspace-controls" role="group" data-know-me-label="customer.canvasControls"><button type="button" data-know-me-action="arrange" data-know-me-label="从左上角紧凑排列信息卡片"></button><button type="button" data-know-me-action="background" aria-expanded="false"></button></div><div class="know-me-background-menu" role="group" hidden>${[['matrix','浅色矩阵'],['white','纯白'],['dots','浅底斑点'],['gray','浅灰']].map(([id,label])=>`<button type="button" data-know-me-background="${id}" data-know-me-label="${label}"><span class="know-me-background-preview know-me-bg-${id}" aria-hidden="true"></span><span data-know-me-background-label="${label}"></span><span class="know-me-background-check" aria-hidden="true">✓</span></button>`).join('')}</div></div><dialog class="know-me-palette-dialog"><div class="know-me-palette" role="group"></div></dialog>`;
   host.append(root);
   const query = selector => root.querySelector(selector);
   const stage = query('.know-me-stage'), scroll = query('.know-me-scroll');
@@ -178,7 +178,7 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
   function localize() {
     query('[data-know-me-action="retry"]').textContent = t(failedBackground ? '重试保存背景' : '重试保存卡片');
     paletteDialog.setAttribute('aria-label',t('信息卡片色卡'));
-    paletteDialog.querySelector('strong').textContent = t('信息卡片色卡');
+    paletteHost.setAttribute('aria-label',t('信息卡片色卡'));
     query('[data-know-me-action="arrange"]').textContent = t('自动对齐');
     backgroundToggle.textContent = t('背景 ▾');
     backgroundToggle.setAttribute('aria-label',t('画布背景'));
@@ -193,8 +193,6 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
         element.title = t(element.dataset.knowMeHint);
       }
     }
-    const close = query('[data-know-me-action="close-palette"]');
-    close.setAttribute('aria-label',t('关闭色卡')); close.title = t('关闭色卡');
     for (const swatch of paletteHost.querySelectorAll('[data-know-me-color]')) {
       const color = PALETTE.find(color=>color.value===swatch.dataset.knowMeColor);
       swatch.setAttribute('aria-label',`${t(color.name)} ${color.value}`);
@@ -225,11 +223,21 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
       return report(error,'背景设置未保存，请重试。');
     }
   }
-  function closePalette() {
+  function closePalette(restoreFocus=true) {
     if (paletteDialog.open) paletteDialog.close();
     paletteId = null;
-    if (paletteReturn?.isConnected) paletteReturn.focus();
+    if (restoreFocus && paletteReturn?.isConnected) paletteReturn.focus({preventScroll:true});
     paletteReturn = null;
+  }
+  function placePalette(button) {
+    const anchor = button.getBoundingClientRect(), box = paletteDialog.getBoundingClientRect();
+    const view = doc.documentElement, gap = 6, edge = 8;
+    let left = anchor.right+gap, top = anchor.top-gap;
+    if (left+box.width > view.clientWidth-edge) left = anchor.left-gap-box.width;
+    left = Math.max(edge,Math.min(left,view.clientWidth-edge-box.width));
+    if (top+box.height > view.clientHeight-edge) top = anchor.bottom+gap-box.height;
+    top = Math.max(edge,Math.min(top,view.clientHeight-edge-box.height));
+    paletteDialog.style.left = `${Math.round(left)}px`; paletteDialog.style.top = `${Math.round(top)}px`;
   }
   async function openPalette(id,button) {
     if (readOnly) return;
@@ -238,8 +246,8 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
     paletteId = id; paletteReturn = button;
     const card = cardFor(id);
     paletteHost.innerHTML = [...PALETTE].sort((a,b)=>a.row-b.row||a.column-b.column).map(color=>
-      `<button type="button" data-know-me-color="${escape(color.value)}" aria-pressed="${card.color===color.value}" style="background:${color.value};color:${color.rgb[0]*.299+color.rgb[1]*.587+color.rgb[2]*.114>155?'#263b30':'#FFFFFF'}"><span>✓</span></button>`).join('');
-    localize(); paletteDialog.showModal();
+      `<button type="button" data-know-me-color="${escape(color.value)}" aria-pressed="${card.color===color.value}" style="background:${color.value};color:${color.rgb[0]*.299+color.rgb[1]*.587+color.rgb[2]*.114>155?'#263b30':'#FFFFFF'}      "></button>`).join('');
+          localize(); paletteDialog.show(); placePalette(button);
     paletteHost.querySelector('[aria-pressed="true"]')?.focus();
   }
   function refresh() {
@@ -350,7 +358,6 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
       backgroundMenu.hidden=!backgroundMenu.hidden;
       backgroundToggle.setAttribute('aria-expanded',String(!backgroundMenu.hidden)); return;
     }
-    if (action === 'close-palette') { closePalette(); return; }
     if (action === 'palette') {
       openPalette(id,button);
       touchTarget=null; return;
@@ -390,7 +397,17 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
   listen(root,'keydown',async event=>{
     if (!['Shift','Control','Alt','Meta'].includes(event.key)) root.classList.add('know-me-keyboard');
     if (readOnly) return;
-    if (paletteDialog.open && event.key === 'Escape') event.stopPropagation();
+    if (paletteDialog.open && event.key === 'Escape') {
+      event.preventDefault(); event.stopPropagation(); closePalette(); return;
+    }
+    const swatch = event.target.closest('[data-know-me-color]');
+    if (swatch && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)) {
+      event.preventDefault(); event.stopPropagation();
+      const swatches = [...paletteHost.children], index = swatches.indexOf(swatch), columns = 13;
+      const step = {ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns}[event.key];
+      const next = event.key==='Home' ? 0 : event.key==='End' ? swatches.length-1 : Math.max(0,Math.min(swatches.length-1,index+step));
+      swatches[next].focus(); return;
+    }
     if (!backgroundMenu.hidden && event.key==='Escape') {
       event.preventDefault(); event.stopPropagation(); closeBackground(); backgroundToggle.focus(); return;
     }
@@ -443,7 +460,11 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
     gesture = {id,action,button,pointerId:event.pointerId,clientX:event.clientX,clientY:event.clientY,scrollX:scroll.scrollLeft,scrollY:scroll.scrollTop,base:clone(cards),projection:clone(displayed.find(card=>card.id===id)),others:clone(displayed.filter(card=>card.id!==id)),moved:false};
     button.setPointerCapture(event.pointerId); button.focus();
   });
-  listen(doc,'pointerdown',event=>{ if (!backgroundTools.contains(event.target)) closeBackground(); });
+  listen(doc,'pointerdown',event=>{
+    if (!backgroundTools.contains(event.target)) closeBackground();
+    if (paletteDialog.open && !paletteDialog.contains(event.target) && !paletteReturn?.contains(event.target)) closePalette(false);
+  });
+  listen(paletteDialog,'focusout',event=>{ if (paletteDialog.open && event.relatedTarget && !paletteDialog.contains(event.relatedTarget)) closePalette(false); });
   listen(doc,'pointermove',event=>{
     if (!gesture || event.pointerId !== gesture.pointerId) return;
     const dx = event.clientX-gesture.clientX+scroll.scrollLeft-gesture.scrollX;

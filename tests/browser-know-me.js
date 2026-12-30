@@ -450,6 +450,26 @@ try {
   await mouseClick(`${firstSelector} [data-know-me-action="palette"]`);
   await poll(()=>evaluate('document.querySelector(".know-me-palette-dialog").open'));
   assert.equal(await evaluate('document.querySelectorAll("[data-know-me-color]").length'),39);
+  assert.deepEqual(await evaluate(`(()=>{const d=document.querySelector('.know-me-palette-dialog'),r=d.getBoundingClientRect(),dot=document.querySelector('${firstSelector} .know-me-color').getBoundingClientRect(),sw=d.querySelector('[data-know-me-color]').getBoundingClientRect(),g=getComputedStyle(d.querySelector('.know-me-palette'));
+    return {modal:d.matches(':modal'),text:d.innerText.trim(),controls:d.querySelectorAll('button:not([data-know-me-color]),input,header,strong').length,beside:r.left>=dot.right&&r.left-dot.right<=8&&r.top<=dot.top&&r.bottom>=dot.bottom,swatch:[sw.width,sw.height],gap:g.columnGap,width:Math.round(r.width),labelled:!!d.getAttribute('aria-label')&&[...d.querySelectorAll('[data-know-me-color]')].every(b=>b.getAttribute('aria-label'))};})()`),
+    {modal:false,text:'',controls:0,beside:true,swatch:[15,15],gap:'3px',width:243,labelled:true},'single click shows a compact, text-free swatch popover beside the dot');
+  assert.equal(await evaluate('document.activeElement.dataset.knowMeColor'),(await state())[0].color,'focus starts on the current colour');
+  const arrow=async(k,vk)=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key:k,code:k,windowsVirtualKeyCode:vk});await send('Input.dispatchKeyEvent',{type:'keyUp',key:k,code:k,windowsVirtualKeyCode:vk});};
+  const startIndex=await evaluate('[...document.querySelector(".know-me-palette").children].indexOf(document.activeElement)');
+  await arrow('ArrowRight',39); await arrow('ArrowDown',40);
+  assert.equal(await evaluate('[...document.querySelector(".know-me-palette").children].indexOf(document.activeElement)'),Math.min(38,startIndex+1+13),'arrow keys move between swatches');
+  await arrow('Escape',27);
+  assert.equal(await evaluate('document.querySelector(".know-me-palette-dialog").open'),false,'Escape closes the swatch popover');
+  assert.equal(await evaluate(`document.activeElement===document.querySelector('${firstSelector} .know-me-color')`),true,'Escape returns focus to the dot');
+  await mouseClick(`${firstSelector} [data-know-me-action="palette"]`);
+  await poll(()=>evaluate('document.querySelector(".know-me-palette-dialog").open'));
+  const outside=await evaluate(`(()=>{const r=document.querySelector('.know-me-scroll').getBoundingClientRect();return{x:r.right-20,y:r.bottom-60};})()`);
+  await send('Input.dispatchMouseEvent',{type:'mousePressed',...outside,button:'left',clickCount:1});
+  await send('Input.dispatchMouseEvent',{type:'mouseReleased',...outside,button:'left',clickCount:1});
+  assert.equal(await evaluate('document.querySelector(".know-me-palette-dialog").open'),false,'clicking outside closes the swatch popover');
+  assert.equal((await state())[0].color!=='#F4364C',true,'closing without a pick keeps the colour');
+  await mouseClick(`${firstSelector} [data-know-me-action="palette"]`);
+  await poll(()=>evaluate('document.querySelector(".know-me-palette-dialog").open'));
   await click('[data-know-me-color="#F4364C"]');
   assert.equal((await state())[0].color,'#F4364C');
   assert.deepEqual(await evaluate(`(()=>{const el=document.querySelector('${firstSelector} .know-me-color'),s=getComputedStyle(el),r=el.getBoundingClientRect();return[s.backgroundColor,s.backgroundImage,r.width,r.height,s.borderRadius,s.cursor];})()`),['rgb(244, 54, 76)','none',8,8,'50%','pointer'],'picked colour fills the solid round colour dot');
@@ -639,7 +659,9 @@ try {
   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await poll(()=>evaluate('document.querySelector(".know-me-palette-dialog").open'));
   assert.equal(await evaluate('document.querySelectorAll("[data-know-me-color]").length'),39);
-  await click('[data-know-me-action="close-palette"]');
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  assert.equal(await evaluate('document.querySelector(".know-me-palette-dialog").open'),false);
   const addPoint=await evaluate(`(()=>{const r=document.querySelector('.know-me-add').getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};})()`);
   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[addPoint]});
   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});

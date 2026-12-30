@@ -45,15 +45,11 @@
 .know-me-card{transition:left .16s ease,top .16s ease}
 .know-me-manipulating .know-me-card:focus-within{transition:none}
 .know-me-manipulating,.know-me-manipulating *{user-select:none}
-.know-me-palette-dialog{position:fixed;inset:0;width:min(380px,calc(100vw - 32px));max-height:calc(100dvh - 32px);margin:auto;padding:14px;border:1px solid #cbd5e1;border-radius:8px;background:white;color:#64748b;overflow:auto}
-.know-me-palette-dialog::backdrop{background:#14213950}
-.know-me-palette-dialog header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
-.know-me-palette-dialog strong{font-size:12px;font-weight:500}
-.know-me-palette{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px}
-.know-me .know-me-palette button{aspect-ratio:1;padding:0;min-width:0;display:grid;place-items:center;border:1px solid #63725945;border-radius:3px}
-.know-me-palette button span{visibility:hidden;font-size:10px}
-.know-me-palette button[aria-pressed=true]{outline:2px solid #2563eb;outline-offset:1px}
-.know-me-palette button[aria-pressed=true] span{visibility:visible}
+.know-me-palette-dialog{position:fixed;inset:auto;left:0;top:0;z-index:40;width:max-content;max-width:calc(100vw - 16px);margin:0;padding:5px;border:1px solid #e2e8f0;border-radius:6px;background:white;box-shadow:0 4px 14px #0f172a1f;overflow:auto}
+.know-me-palette{display:grid;grid-template-columns:repeat(13,15px);gap:3px}
+.know-me .know-me-palette button{width:15px;height:15px;min-width:0;min-height:0;padding:0;border:1px solid #63725945;border-radius:2px;cursor:pointer}
+.know-me .know-me-palette button:hover{transform:scale(1.15)}
+.know-me-palette button[aria-pressed=true]{outline:1.5px solid #2563eb;outline-offset:1px}
 @media(any-hover:none){.know-me .know-me-delete{opacity:1;pointer-events:auto}.know-me-resize::after{opacity:.5}}
 @media(prefers-reduced-motion:reduce){.know-me-card,.know-me .know-me-delete,.know-me-resize::after{transition:none}}
 @media(max-width:760px){.know-me-scroll{padding:12px}.know-me-background-tools{right:10px;bottom:10px}}

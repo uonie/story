@@ -9,7 +9,6 @@ export default {
   '删除信息卡片':'Delete information card',
   '确定删除这张信息卡片吗？':'Delete this information card?',
   '信息卡片色卡':'Information card color palette',
-  '关闭色卡':'Close color palette',
   '卡片未保存，请重试。':'Card changes are not saved. Please try again.',
   '请先完成当前输入或拖动。':'Finish the current input or drag first.',
   '信息卡片已不存在。':'This information card no longer exists.',
