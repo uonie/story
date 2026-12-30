@@ -45,3 +45,21 @@ test('relationship chips avoid cards and each other', () => {
   chips.forEach((chip, i) => chips.slice(i + 1).forEach(other => assert.ok(!overlap(chip, other))));
   for (const chip of chips) for (const box of boxes) assert.ok(!overlap(chip, { x: box.x + box.width / 2, y: box.y + box.height / 2, w: box.width, h: box.height }));
 });
+
+test('relationship chips sit on their own route with a gap between chips', () => {
+  const routes = routeRearRelationships(boxes, [
+    { id: 'ad', source: 'a', target: 'd' }, { id: 'bd', source: 'b', target: 'd' }, { id: 'cd', source: 'c', target: 'd' }, { id: 'ac', source: 'a', target: 'c' }
+  ]);
+  const chips = placeRelationshipChips(routes, boxes, new Map([...routes.keys()].map(id => [id, { w: 40, h: 16 }])));
+  const onSegment = (c, p, q) => {
+    const dx = q.x - p.x, dy = q.y - p.y, t = Math.max(0, Math.min(1, ((c.x - p.x) * dx + (c.y - p.y) * dy) / (dx * dx + dy * dy)));
+    return Math.hypot(c.x - p.x - dx * t, c.y - p.y - dy * t);
+  };
+  for (const [id, chip] of chips) {
+    const points = routes.get(id);
+    assert.ok(Math.min(...points.slice(1).map((q, i) => onSegment(chip, points[i], q))) < 1, `${id} centred on its line`);
+    assert.equal(chip.conflicts, undefined);
+  }
+  const list = [...chips.values()];
+  list.forEach((a, i) => list.slice(i + 1).forEach(b => assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 + 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2 + 2)));
+});

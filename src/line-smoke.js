@@ -37,7 +37,7 @@ const overlapRange = (a1, a2, b1, b2, gap = 0) => Math.min(a1, a2) < Math.max(b1
 
 // Routes every relationship from the right ("back") side of its cards through vertical lanes
 // behind intervening siblings. Each lane is reserved so later routes run beside, not on top of it.
-export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6 } = {}) {
+export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6, labels = new Map() } = {}) {
   const byId = new Map(boxes.map(box => [box.id, { ...box, r: box.x + box.width, b: box.y + box.height }]));
   const center = id => byId.get(id).y + byId.get(id).height / 2;
   const vertical = [], horizontal = [], all = [...byId.values()];
@@ -70,11 +70,18 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6 }
     const a = byId.get(edge.source), b = byId.get(edge.target);
     // Every line uses one shared port per card: the right-middle point the hierarchy curve also leaves from.
     const pa = center(edge.source), pb = center(edge.target);
+    // A labelled route must leave room for its chip somewhere on the line, clear of every card.
+    const size = labels.get(edge.id), hosts = points => !size || hostsChip(simplify(points), size, all);
     let best = null;
     const consider = (points, cost) => { if (!best || cost < best.cost) best = { points, cost }; };
-    const xBracket = freeLane(Math.max(a.r, b.r) + clearance, pa, pb, null);
-    if (xBracket !== null && !blocksH(pa, a.r + 0.5, xBracket, a) && !blocksH(pb, b.r + 0.5, xBracket, b))
-      consider([{ x: a.r, y: pa }, { x: xBracket, y: pa }, { x: xBracket, y: pb }, { x: b.r, y: pb }], (xBracket - a.r) + (xBracket - b.r) + Math.abs(pa - pb));
+    for (let x0 = Math.max(a.r, b.r) + clearance, tries = 0; tries < 80; tries++) {
+      const xBracket = freeLane(x0, pa, pb, null);
+      if (xBracket === null || blocksH(pa, a.r + 0.5, xBracket, a) || blocksH(pb, b.r + 0.5, xBracket, b)) break;
+      const points = [{ x: a.r, y: pa }, { x: xBracket, y: pa }, { x: xBracket, y: pb }, { x: b.r, y: pb }], fits = hosts(points);
+      consider(points, (xBracket - a.r) + (xBracket - b.r) + Math.abs(pa - pb) + (fits ? 0 : 5000));
+      if (fits) break;
+      x0 = xBracket + lane;
+    }
     const corridors = new Set();
     for (const box of all) for (const y of [box.y - 8, box.b + 8]) for (const k of [0, -1, 1, -2, 2]) corridors.add(y + k * lane);
     const candidates = [...corridors].sort((p, q) => Math.abs(p - pb) + Math.abs(p - pa) - Math.abs(q - pb) - Math.abs(q - pa)).slice(0, 60);
@@ -82,8 +89,8 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6 }
       const xa = freeLane(a.r + clearance, pa, yc, { x: a.r, y: pa, box: a });
       const xb = xa === null ? null : freeLane(b.r + clearance, yc, pb, { x: b.r, y: pb, box: b });
       if (xb === null || blocksH(yc, xa, xb)) continue;
-      consider([{ x: a.r, y: pa }, { x: xa, y: pa }, { x: xa, y: yc }, { x: xb, y: yc }, { x: xb, y: pb }, { x: b.r, y: pb }],
-        (xa - a.r) + (xb - b.r) + Math.abs(pa - yc) + Math.abs(yc - pb) + Math.abs(xa - xb) + 48);
+      const points = [{ x: a.r, y: pa }, { x: xa, y: pa }, { x: xa, y: yc }, { x: xb, y: yc }, { x: xb, y: pb }, { x: b.r, y: pb }];
+      consider(points, (xa - a.r) + (xb - b.r) + Math.abs(pa - yc) + Math.abs(yc - pb) + Math.abs(xa - xb) + 48 + (hosts(points) ? 0 : 5000));
     }
     if (!best) consider([{ x: a.r, y: pa }, { x: Math.max(a.r, b.r) + clearance, y: pa }, { x: Math.max(a.r, b.r) + clearance, y: pb }, { x: b.r, y: pb }], 0);
     const points = simplify(best.points);
@@ -110,36 +117,56 @@ function simplify(points) {
   return result;
 }
 
-// Greedy label placement along each route: avoid cards and earlier chips, prefer spots not covering other lines.
-export function placeRelationshipChips(routes, boxes, sizes) {
+// Centre points along the straight parts of a route (corners excluded so a chip stays on the drawn curve).
+function routeSpots(points, { corner = 9, step = 2 } = {}) {
+  const spots = [];
+  let total = 0, walked = 0;
+  for (let i = 1; i < points.length; i++) total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i - 1], q = points[i], length = Math.hypot(q.x - p.x, q.y - p.y);
+    for (let d = corner; d <= length - corner; d += step)
+      spots.push({ x: p.x + (q.x - p.x) * d / length, y: p.y + (q.y - p.y) * d / length, vertical: Math.abs(q.x - p.x) < 1, along: Math.abs(walked + d - total / 2) });
+    walked += length;
+  }
+  return spots;
+}
+const chipHitsBox = (r, box, m) => r.x - r.w / 2 < box.x + box.width + m && r.x + r.w / 2 > box.x - m && r.y - r.h / 2 < box.y + box.height + m && r.y + r.h / 2 > box.y - m;
+function hostsChip(points, size, boxes, gap = 3) {
+  return routeSpots(points).some(s => !boxes.some(box => chipHitsBox({ ...s, ...size }, box, gap)));
+}
+// Places each label centred on its own route: sample the straight parts by arc length (rounded corners
+// excluded so the centre stays exactly on the drawn line), reject spots touching cards or earlier chips,
+// then prefer lane segments, few crossed lines and closeness to the route's mid-length.
+export function placeRelationshipChips(routes, boxes, sizes, { gap = 3, corner = 9, step = 2 } = {}) {
   const placed = [], result = new Map(), segments = [];
   for (const [id, points] of routes) for (let i = 1; i < points.length; i++) segments.push({ id, p: points[i - 1], q: points[i] });
-  const hits = (r, box, m = 3) => r.x - r.w / 2 < box.x + box.width + m && r.x + r.w / 2 > box.x - m && r.y - r.h / 2 < box.y + box.height + m && r.y + r.h / 2 > box.y - m;
+  const hits = (r, box, m) => r.x - r.w / 2 < box.x + box.width + m && r.x + r.w / 2 > box.x - m && r.y - r.h / 2 < box.y + box.height + m && r.y + r.h / 2 > box.y - m;
+  const asBox = c => ({ x: c.x - c.w / 2, y: c.y - c.h / 2, width: c.w, height: c.h });
   const covers = (r, s) => {
     const lo = { x: Math.min(s.p.x, s.q.x), y: Math.min(s.p.y, s.q.y) }, hi = { x: Math.max(s.p.x, s.q.x), y: Math.max(s.p.y, s.q.y) };
     return lo.x < r.x + r.w / 2 && hi.x > r.x - r.w / 2 && lo.y < r.y + r.h / 2 && hi.y > r.y - r.h / 2;
   };
-  for (const [id, points] of routes) {
-    const size = sizes.get(id);
-    if (!size) continue;
+  // Tightest routes first: fewer candidate spots, so they claim space before roomier ones.
+  const order = [...routes].filter(([id]) => sizes.get(id)).map(([id, points]) => {
+    const size = sizes.get(id), samples = routeSpots(points, { corner, step }).map(s => ({ ...s, w: size.w, h: size.h }));
+    if (!samples.length) samples.push({ ...points[Math.floor(points.length / 2)], w: size.w, h: size.h, vertical: false, along: 0 });
+    const free = samples.filter(r => !boxes.some(box => hits(r, box, gap))).length;
+    return { id, samples, free };
+  }).sort((a, b) => a.free - b.free);
+  for (const { id, samples } of order) {
     let best = null;
-    for (let i = 1; i < points.length; i++) {
-      const p = points[i - 1], q = points[i], length = Math.hypot(q.x - p.x, q.y - p.y);
-      const vertical = Math.abs(q.x - p.x) < 1, shifts = vertical ? [0, size.w / 2 + 3] : [0, -size.h / 2 - 3, size.h / 2 + 3];
-      for (const t of [.5, .35, .65, .2, .8, .1, .9]) for (const shift of shifts) {
-        const r = { x: p.x + (q.x - p.x) * t + (vertical ? shift : 0), y: p.y + (q.y - p.y) * t + (vertical ? 0 : shift), w: size.w, h: size.h };
-        const blocked = boxes.some(box => hits(r, box)) ? 1 : 0;
-        const crowd = placed.filter(other => hits(r, { x: other.x - other.w / 2, y: other.y - other.h / 2, width: other.w, height: other.h }, 2)).length;
-        const crossing = segments.filter(s => s.id !== id && covers(r, s)).length;
-        const score = blocked * 5000 + crowd * 1000 + crossing * 30 + (shift ? 8 : 0) + Math.abs(t - .5) * 20 - Math.min(length, 200) / 10;
-        if (!best || score < best.score) best = { ...r, score };
-      }
+    for (const r of samples) {
+      const blocked = boxes.filter(box => hits(r, box, gap)).length;
+      const crowd = placed.filter(other => hits(r, asBox(other), gap)).length;
+      const crossing = segments.filter(s => s.id !== id && covers(r, s)).length;
+      const score = (blocked + crowd) * 10000 + crossing * 40 + (r.vertical ? 0 : 25) + r.along / 4;
+      if (!best || score < best.score) best = { ...r, score, conflicts: blocked + crowd };
     }
-    if (best) { placed.push(best); result.set(id, { x: best.x, y: best.y, w: best.w, h: best.h }); }
+    placed.push(best);
+    result.set(id, { x: best.x, y: best.y, w: best.w, h: best.h, ...(best.conflicts ? { conflicts: best.conflicts } : {}) });
   }
   return result;
 }
-
 // In-memory demo: four parallel siblings A–D, stacked relationships and multi-level cross links.
 export function createLinesDemo() {
   const spec = [

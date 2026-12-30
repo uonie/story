@@ -1699,25 +1699,30 @@ function trimSharedPorts(points){
 function drawSmokeEdges(nodes,edges,byId) {
   const dashed=edges.filter(edge=>edge.type!=='contains');
   const boxes=nodes.map(({id})=>{const n=byId.get(id);return {id,x:n.x,y:n.y,width:sizes[id]?.width||n.width||WIDTH,height:sizes[id]?.height||150};});
-  const routes=routeRearRelationships(boxes,dashed),chipSizes=new Map();
+  const chipSizes=new Map();
   for(const edge of dashed)if(edge.type!=='relates'){const b=measureRelationshipLabel(t(RELATIONS[edge.type]));chipSizes.set(edge.id,{w:Math.ceil(b.width)+12,h:16});}
+  const routes=routeRearRelationships(boxes,dashed,{labels:chipSizes});
   const chips=placeRelationshipChips(routes,boxes,chipSizes),labels=[],activeLabels=[];
-  const lines=edges.map(e=>{
+  // Layering: idle relationship lines (and their halos) under all hierarchy lines; selected lines on top.
+  const layers={cross:[],contains:[],active:[]},layerEdges={cross:[],contains:[],active:[]};
+  edges.forEach(e=>{
     const a=byId.get(e.source),b=byId.get(e.target),active=selectedIds.has(e.source)||selectedIds.has(e.target);
-    if(e.type==='contains')return `<g class="edge ${active?'edge-active':''}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><path d="${containmentPath(a,b,sizes)}"/></g>`;
+    layerEdges[active?'active':e.type==='contains'?'contains':'cross'].push(e);
+    if(e.type==='contains')return (active?layers.active:layers.contains).push(`<g class="edge ${active?'edge-active':''}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><path d="${containmentPath(a,b,sizes)}"/></g>`);
     const meaning=t(RELATIONS[e.type]),radius=Math.min(sizes[a.id]?.cornerRadius??8,sizes[b.id]?.cornerRadius??8,8);
     const route=routes.get(e.id),d=roundedRelationshipPath(route,radius,boxes),chip=chips.get(e.id),halo=roundedRelationshipPath(trimSharedPorts(route),radius,boxes);
     if(chip)(active?activeLabels:labels).push(`<g data-edge-label="${esc(e.id)}" data-chip-for="${esc(e.source)} ${esc(e.target)}" class="edge-chip${active?' edge-label-active':''}" transform="translate(${chip.x} ${chip.y})"><rect x="${-chip.w/2}" y="${-chip.h/2}" width="${chip.w}" height="${chip.h}" rx="4"/><text class="edge-label" text-anchor="middle" dominant-baseline="central">${esc(meaning)}</text></g>`);
-    return `<g class="edge cross ${active?'edge-active':''}" data-edge="${esc(e.id)}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><title>${esc(meaning)}${getLocale()==='zh'?'：':': '}${esc(a.title)} → ${esc(b.title)}</title><path class="edge-halo" d="${halo}"/><path d="${d}"/></g>`;
-  }).join('');
-  return {lines,labels,activeLabels};
+    (active?layers.active:layers.cross).push(`<g class="edge cross ${active?'edge-active':''}" data-edge="${esc(e.id)}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><title>${esc(meaning)}${getLocale()==='zh'?'：':': '}${esc(a.title)} → ${esc(b.title)}</title><path class="edge-halo" d="${halo}"/><path d="${d}"/></g>`);
+  });
+  const lines=[...layers.cross,...layers.contains,...layers.active].join('');
+  return {lines,labels,activeLabels,order:[...layerEdges.cross,...layerEdges.contains,...layerEdges.active]};
 }
 function drawEdges({nodes,edges}=visibleGraph(displayGraph),byId=new Map(nodes.map(n=>[n.id,n]))) {
   if(lineScheme){
-    const {lines,labels,activeLabels}=drawSmokeEdges(nodes,edges,byId);
+    const {lines,labels,activeLabels,order}=drawSmokeEdges(nodes,edges,byId);
     edgeLayer.innerHTML=`${lines}<g class="edge-labels"><g>${labels.join('')}</g><g>${activeLabels.join('')}</g></g>`;
     edgeLayer.classList.toggle('has-active',edges.some(e=>selectedIds.has(e.source)||selectedIds.has(e.target)));
-    return indexEdgeViews(edges);
+    return indexEdgeViews(order);
   }
   const dashed=edges.filter(edge=>edge.type!=='contains'),groups=new Map(),offsets=new Map();
   const boxes=dashed.length?nodes.map(({id})=>{
@@ -1801,7 +1806,13 @@ function paintStorySelection() {
     label.classList.toggle('edge-label-active',active);
     labels.children[Number(active)].append(label);
   }
-  if(lineScheme)edgeLayer.classList.toggle('has-active',edgeViews.some(view=>view.group.classList.contains('edge-active')));
+  if(lineScheme){
+    // Restack: idle relationship lines, then hierarchy lines, then selected lines; labels stay last.
+    const rank=view=>view.group.classList.contains('edge-active')?2:view.edge.type==='contains'?1:0;
+    edgeViews=[...edgeViews].sort((a,b)=>rank(a)-rank(b));
+    for(const view of edgeViews)edgeLayer.insertBefore(view.group,labels);
+    edgeLayer.classList.toggle('has-active',edgeViews.some(view=>view.group.classList.contains('edge-active')));
+  }
   updateGraphCount();
 }
 function measureRelationshipLabel(value) {
