@@ -59,3 +59,24 @@
 @media(max-width:760px){.know-me-scroll{padding:12px}.know-me-background-tools{right:10px;bottom:10px}}
 .know-me.is-readonly [hidden]{display:none!important}
 .know-me.is-readonly .know-me-title[readonly]{touch-action:auto;user-select:text}
+
+/* Accent-bar style previews, selected with ?bar=<variant>; default stays the 50% gradient bar. */
+.know-me[data-know-me-bar] .know-me-color,.know-me[data-know-me-bar] .know-me-color:hover{background:var(--know-me-color)}
+.know-me[data-know-me-bar=solid] .know-me-color{width:4px;border-radius:2px}
+.know-me[data-know-me-bar=ribbon] .know-me-color{left:0;right:0;top:0;bottom:auto;width:auto;height:4px;border-radius:7px 7px 0 0}
+.know-me[data-know-me-bar=ribbon] .know-me-color::after{inset:-3px 0 -6px}
+.know-me[data-know-me-bar=ribbon] .know-me-heading{padding-left:14px;padding-top:6px}
+.know-me[data-know-me-bar=ribbon] .know-me-heading::after{left:14px}
+.know-me[data-know-me-bar=ribbon] .know-me-content{padding-left:14px}
+.know-me[data-know-me-bar=outline] .know-me-card{border-color:var(--know-me-color);box-shadow:0 0 0 3px color-mix(in srgb,var(--know-me-color) 10%,transparent)}
+.know-me[data-know-me-bar=outline] .know-me-color,.know-me[data-know-me-bar=outline] .know-me-color:hover{left:0;top:0;bottom:auto;width:16px;height:16px;border-radius:7px 0 0 0;background:linear-gradient(135deg,var(--know-me-color) 50%,transparent 50%)}
+.know-me[data-know-me-bar=outline] .know-me-color::after{inset:0}
+.know-me[data-know-me-bar=outline] .know-me-heading::after{background:color-mix(in srgb,var(--know-me-color) 22%,white)}
+.know-me[data-know-me-bar=dot] .know-me-color{left:8px;top:13px;bottom:auto;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 3px color-mix(in srgb,var(--know-me-color) 20%,transparent)}
+.know-me[data-know-me-bar=dot] .know-me-color::after{inset:-4px}
+.know-me[data-know-me-bar=glow] .know-me-card{border-color:color-mix(in srgb,var(--know-me-color) 35%,#e5e5e5);box-shadow:0 8px 20px -10px color-mix(in srgb,var(--know-me-color) 60%,transparent),0 1px 2px #0f172a08}
+.know-me[data-know-me-bar=glow] .know-me-color,.know-me[data-know-me-bar=glow] .know-me-color:hover{box-shadow:0 0 8px color-mix(in srgb,var(--know-me-color) 55%,transparent)}
+.know-me[data-know-me-bar=tint] .know-me-card{background:color-mix(in srgb,var(--know-me-color) 7%,white);border-color:color-mix(in srgb,var(--know-me-color) 22%,#e5e5e5)}
+.know-me[data-know-me-bar=tint] .know-me-content{background:transparent}
+.know-me[data-know-me-bar=tint] .know-me-color,.know-me[data-know-me-bar=tint] .know-me-color:hover{background:color-mix(in srgb,var(--know-me-color) 80%,#1f2937)}
+.know-me[data-know-me-bar=tint] .know-me-heading::after{background:color-mix(in srgb,var(--know-me-color) 20%,white)}
