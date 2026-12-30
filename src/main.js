@@ -1713,7 +1713,7 @@ function drawSmokeEdges(nodes,edges,byId) {
     const route=routes.get(e.id),d=roundedRelationshipPath(route,radius,boxes),chip=chips.get(e.id),halo=roundedRelationshipPath(trimSharedPorts(route),radius,boxes);
     drawn.push(d);
     if(chip)(active?activeLabels:labels).push(`<g data-edge-label="${esc(e.id)}" data-chip-for="${esc(e.source)} ${esc(e.target)}" class="edge-chip${active?' edge-label-active':''}" transform="translate(${chip.x} ${chip.y})"><rect x="${-chip.w/2}" y="${-chip.h/2}" width="${chip.w}" height="${chip.h}" rx="4"/><text class="edge-label" text-anchor="middle" dominant-baseline="central">${esc(meaning)}</text></g>`);
-    (active?layers.active:layers.cross).push(`<g class="edge cross ${active?'edge-active':''}" data-edge="${esc(e.id)}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><title>${esc(meaning)}${getLocale()==='zh'?'：':': '}${esc(a.title)} → ${esc(b.title)}</title><path class="edge-halo" d="${halo}"/><path d="${d}"/></g>`);
+    (active?layers.active:layers.cross).push(`<g class="edge cross ${active?'edge-active':''}" data-edge="${esc(e.id)}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><title>${esc(meaning)}${getLocale()==='zh'?'：':': '}${esc(a.title)} → ${esc(b.title)}</title><path class="edge-halo" d="${halo}"/>${[route[0],route.at(-1)].map(p=>`<circle class="edge-port" cx="${p.x+2.5}" cy="${p.y}" r="2.5"/>`).join('')}<path d="${d}"/></g>`);
   });
   // Idle dashes come from one shared bundle: overlapping runs are drawn once, phase-locked to the canvas.
   const period=LINE_WEIGHTS[lineScheme.weight].dash.split(' ').reduce((sum,n)=>sum+Number(n),0);

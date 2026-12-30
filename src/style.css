@@ -498,6 +498,8 @@ body.share-readonly #add,body.share-readonly #undo,body.share-readonly #redo,bod
 #edges.lines-smoke .edge.cross:not(.edge-active):not(:hover) path:not(.edge-halo){stroke:transparent}
 #edges.lines-smoke .edge.cross:not(.edge-active):not(:hover) path.edge-halo{display:none}
 #edges.lines-smoke.ls-focus.has-active .edge-bundle{opacity:.28}
+#edges.lines-smoke .edge-port{fill:var(--ln);stroke:var(--lbg);stroke-width:1px}
+#edges.lines-smoke .edge-active .edge-port{fill:var(--la)}
 
 .line-panel{position:absolute;left:12px;top:12px;z-index:30;display:flex;flex-direction:column;gap:6px;padding:6px 8px;background:#fffffff2;border-radius:8px;box-shadow:0 2px 10px #0f172a1a,0 0 0 1px #e2e8f0;font-size:11px;color:#475569;user-select:none}
 .line-panel-toggle{all:unset;cursor:pointer;font-weight:600;color:#334155;font-size:11px}

@@ -36,6 +36,17 @@ test('all routes touching a card share its right-middle port', () => {
   assert.equal(new Set(lanes).size, 1, 'lines into the same card merge into one trunk');
 });
 
+test('lines with different endpoints merge onto one trunk standing off the cards', () => {
+  const children = [{ id: 'k', x: 602, y: 90, width: 224, height: 32 }];
+  const routes = routeRearRelationships([...boxes, ...children], [
+    { id: 'ab', source: 'a', target: 'b' }, { id: 'cd', source: 'c', target: 'd' }, { id: 'bd', source: 'b', target: 'd' }
+  ], { labelWidths: { ab: 50, cd: 50, bd: 50 } });
+  const trunks = [...routes.values()].map(points => points.find((point, i) => i && point.x === points[i - 1].x).x);
+  assert.equal(new Set(trunks).size, 1, 'different endpoints share one trunk');
+  assert.ok(trunks[0] - 560 >= 12, 'trunk keeps a readable stub off the cards');
+  assert.ok(602 - trunks[0] >= 8, 'trunk stays clear of the child column');
+});
+
 test('relationship chips avoid cards and each other', () => {
   const routes = routeRearRelationships(boxes, [
     { id: 'ad', source: 'a', target: 'd' }, { id: 'ac', source: 'a', target: 'c' }, { id: 'ab', source: 'a', target: 'b' }

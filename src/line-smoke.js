@@ -33,10 +33,10 @@ const overlapRange = (a1, a2, b1, b2, gap = 0) => Math.min(a1, a2) < Math.max(b1
 // Routes every relationship from the right ("back") side of its cards through vertical lanes
 // behind intervening siblings. Lanes are shared like a bus: a route that would run within one lane of
 // an existing one joins it exactly, so common stretches become one trunk that branches off per target.
-export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6, labels = new Map() } = {}) {
+export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6, standoff = 28, minStub = 16, snap = 24, labels = new Map() } = {}) {
   const byId = new Map(boxes.map(box => [box.id, { ...box, r: box.x + box.width, b: box.y + box.height }]));
   const center = id => byId.get(id).y + byId.get(id).height / 2;
-  const vertical = [], horizontal = [], all = [...byId.values()];
+  const vertical = [], horizontal = [], all = [...byId.values()], widest = Math.max(0, ...[...labels.values()].map(size => size.w));
   const blocksV = (x, y1, y2) => {
     for (const box of all) if (x > box.x - clearance && x < box.r + clearance && overlapRange(y1, y2, box.y, box.b, clearance)) return box.r + clearance;
     for (const seg of vertical) if (seg.x !== x && Math.abs(seg.x - x) < lane && overlapRange(y1, y2, seg.y1, seg.y2, lane)) return seg.x > x ? seg.x : seg.x + lane;
@@ -57,6 +57,25 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6, 
     }
     return null;
   };
+  // Preferred trunk x behind cards ending at r: mid-gap before the next column (capped at standoff) so
+  // the entry/exit stubs stay readable and the trunk never hugs a card edge.
+  const preferX = (r, y1, y2) => {
+    const lo = Math.min(y1, y2) - clearance, hi = Math.max(y1, y2) + clearance;
+    const next = Math.min(Infinity, ...all.filter(box => box.x > r && box.b > lo && box.y < hi).map(box => box.x));
+    // In a narrow column gap the trunk still has to carry a chip without touching the next column.
+    const x = Math.min(r + Math.min(standoff, (next - r) / 2), next - clearance, next - 3 - widest / 2);
+    return Math.floor(Math.max(r + clearance, x));
+  };
+  const boxFree = (x, y1, y2) => !all.some(box => x > box.x - clearance && x < box.r + clearance && overlapRange(y1, y2, box.y, box.b, clearance));
+  // Lanes join an existing trunk within snap distance whenever it is clear of cards, whatever the
+  // endpoints, so neighbouring dashed lines merge instead of running side by side.
+  const trunkLane = (r, y1, y2, stub, keep = null) => {
+    const pref = preferX(r, y1, y2), min = Math.min(pref, r + minStub);
+    const options = [...new Set(vertical.map(seg => seg.x))].filter(x => x >= min && Math.abs(x - pref) <= snap).sort((p, q) => Math.abs(p - pref) - Math.abs(q - pref));
+    if (keep !== null && keep >= min) options.unshift(keep);
+    for (const x of options) if (boxFree(x, y1, y2) && blocksV(x, y1, y2) === null && !(stub && blocksH(stub.y, stub.x + 0.5, x, stub.box))) return x;
+    return freeLane(pref, y1, y2, stub);
+  };
   const order = [...edges].sort((p, q) => {
     const span = e => Math.abs(center(e.source) - center(e.target)) + Math.abs(byId.get(e.source).x - byId.get(e.target).x);
     return span(p) - span(q);
@@ -70,8 +89,8 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6, 
     const size = labels.get(edge.id), hosts = points => !size || hostsChip(simplify(points), size, all);
     let best = null;
     const consider = (points, cost) => { if (!best || cost < best.cost) best = { points, cost }; };
-    for (let x0 = Math.max(a.r, b.r) + clearance, tries = 0; tries < 80; tries++) {
-      const xBracket = freeLane(x0, pa, pb, null);
+    for (let x0 = null, tries = 0; tries < 80; tries++) {
+      const xBracket = x0 === null ? trunkLane(Math.max(a.r, b.r), pa, pb, null) : freeLane(x0, pa, pb, null);
       if (xBracket === null || blocksH(pa, a.r + 0.5, xBracket, a) || blocksH(pb, b.r + 0.5, xBracket, b)) break;
       const points = [{ x: a.r, y: pa }, { x: xBracket, y: pa }, { x: xBracket, y: pb }, { x: b.r, y: pb }], fits = hosts(points);
       consider(points, (xBracket - a.r) + (xBracket - b.r) + Math.abs(pa - pb) + (fits ? 0 : 5000));
@@ -82,13 +101,13 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6, 
     for (const box of all) for (const y of [box.y - 8, box.b + 8]) for (const k of [0, -1, 1, -2, 2]) corridors.add(y + k * lane);
     const candidates = [...corridors].sort((p, q) => Math.abs(p - pb) + Math.abs(p - pa) - Math.abs(q - pb) - Math.abs(q - pa)).slice(0, 60);
     for (const yc of candidates) {
-      const xa = freeLane(a.r + clearance, pa, yc, { x: a.r, y: pa, box: a });
-      const xb = xa === null ? null : freeLane(b.r + clearance, yc, pb, { x: b.r, y: pb, box: b });
+      const xa = trunkLane(a.r, pa, yc, { x: a.r, y: pa, box: a });
+      const xb = xa === null ? null : trunkLane(b.r, yc, pb, { x: b.r, y: pb, box: b }, xa);
       if (xb === null || blocksH(yc, xa, xb)) continue;
       const points = [{ x: a.r, y: pa }, { x: xa, y: pa }, { x: xa, y: yc }, { x: xb, y: yc }, { x: xb, y: pb }, { x: b.r, y: pb }];
       consider(points, (xa - a.r) + (xb - b.r) + Math.abs(pa - yc) + Math.abs(yc - pb) + Math.abs(xa - xb) + 48 + (hosts(points) ? 0 : 5000));
     }
-    if (!best) consider([{ x: a.r, y: pa }, { x: Math.max(a.r, b.r) + clearance, y: pa }, { x: Math.max(a.r, b.r) + clearance, y: pb }, { x: b.r, y: pb }], 0);
+    if (!best) { const x = Math.max(a.r, b.r) + standoff; consider([{ x: a.r, y: pa }, { x, y: pa }, { x, y: pb }, { x: b.r, y: pb }], 0); }
     const points = simplify(best.points);
     for (let i = 1; i < points.length; i++) {
       const p = points[i - 1], q = points[i];
@@ -97,6 +116,19 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6, 
     }
     routes.set(edge.id, points);
   }
+  // Near-parallel trunks (whatever their endpoints) collapse onto one x: the one furthest from the cards.
+  const runs = [];
+  for (const points of routes.values()) for (let i = 1; i < points.length; i++) if (points[i - 1].x === points[i].x) runs.push({ points, i, x: points[i].x, y1: Math.min(points[i - 1].y, points[i].y), y2: Math.max(points[i - 1].y, points[i].y) });
+  const group = runs.map((_, i) => i), root = i => group[i] === i ? i : (group[i] = root(group[i]));
+  runs.forEach((p, i) => runs.forEach((q, j) => { if (j > i && Math.abs(p.x - q.x) <= snap / 2 && overlapRange(p.y1, p.y2, q.y1, q.y2, lane)) group[root(j)] = root(i); }));
+  const target = new Map();
+  runs.forEach((run, i) => target.set(root(i), Math.max(target.get(root(i)) ?? -Infinity, run.x)));
+  runs.forEach((run, i) => {
+    const x = target.get(root(i));
+    if (x === run.x || !boxFree(x, run.y1, run.y2)) return;
+    run.points[run.i - 1] = { ...run.points[run.i - 1], x };
+    run.points[run.i] = { ...run.points[run.i], x };
+  });
   return routes;
 }
 function simplify(points) {
@@ -179,7 +211,7 @@ function hostsChip(points, size, boxes, gap = 3) {
 // Places each label centred on its own route: sample the straight parts by arc length (rounded corners
 // excluded so the centre stays exactly on the drawn line), reject spots touching cards or earlier chips,
 // then prefer lane segments, few crossed lines and closeness to the route's mid-length.
-export function placeRelationshipChips(routes, boxes, sizes, { gap = 3, corner = 9, step = 2 } = {}) {
+export function placeRelationshipChips(routes, boxes, sizes, { gap = 3, chipGap = 8, corner = 9, step = 2 } = {}) {
   const placed = [], result = new Map(), segments = [];
   for (const [id, points] of routes) for (let i = 1; i < points.length; i++) segments.push({ id, p: points[i - 1], q: points[i] });
   const hits = (r, box, m) => r.x - r.w / 2 < box.x + box.width + m && r.x + r.w / 2 > box.x - m && r.y - r.h / 2 < box.y + box.height + m && r.y + r.h / 2 > box.y - m;
@@ -199,7 +231,7 @@ export function placeRelationshipChips(routes, boxes, sizes, { gap = 3, corner =
     let best = null;
     for (const r of samples) {
       const blocked = boxes.filter(box => hits(r, box, gap)).length;
-      const crowd = placed.filter(other => hits(r, asBox(other), gap)).length;
+      const crowd = placed.filter(other => hits(r, asBox(other), chipGap)).length;
       const crossing = segments.filter(s => s.id !== id && covers(r, s)).length;
       const score = (blocked + crowd) * 10000 + crossing * 60 + (r.vertical ? 0 : 25) + r.along / 4;
       if (!best || score < best.score) best = { ...r, score, conflicts: blocked + crowd };
