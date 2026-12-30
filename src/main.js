@@ -19,6 +19,8 @@ import { adaptSharedCustomer } from './shared-adapter.js';
 import { appFullscreen, FULLSCREEN_ICON } from './fullscreen.js';
 import { homeNotice } from './home-notice.js';
 import { MIN_ZOOM, MAX_ZOOM, RAIL_KEY, pinchCamera, railCollapsed } from './touch-gestures.js';
+import { parseLineScheme, lineSchemeStyle, routeRearRelationships, placeRelationshipChips, createLinesDemo } from './line-smoke.js';
+const lineScheme=parseLineScheme(location.search),linesDemo=new URLSearchParams(location.search).has('linesDemo');
 
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => crypto.randomUUID();
@@ -108,6 +110,7 @@ const app = document.querySelector('#app');
 const hosted = document.querySelector('meta[name=udon-mode][content=hosted]') ?
   await (await import('./hosted.js')).connectHosted(app) : null;
 if(hosted)workspace={...hosted.workspace,view:'home'};
+else if(linesDemo)workspace={...migrateWorkspace(createLinesDemo()),view:'customer'};
 else {
   try { workspace = restoreWorkspace(localStorage) || migrateWorkspace(createSeed()); }
   catch (error) { workspace = migrateWorkspace(createSeed()); loadError = t('本机数据读取失败：{error} 原存储未覆盖，请先导出当前演示或导入有效备份。',{error:error.message}); }
@@ -202,6 +205,11 @@ if(hosted){
 }
 const viewport = $('#viewport');
 const nodeLayer = $('#nodes'), edgeLayer = $('#edges'), world = $('#world'), zoomLabel = $('#zoom-label');
+if(lineScheme){
+  edgeLayer.classList.add('lines-smoke',`ls-${lineScheme.select}`);
+  edgeLayer.setAttribute('style',lineSchemeStyle(lineScheme));
+  edgeLayer.dataset.lines=lineScheme.key;
+}
 const dropMarker=$('#drop-marker'),dropMessage=$('#drop-message');
 viewport.tabIndex=0;
 viewport.setAttribute('role','region');
@@ -251,6 +259,7 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#backgr
 function syncCustomer() {const customer=currentCustomer();if(customer)customer.graph=nodeDraft?.before||data;}
 function writeWorkspace(next,options,complete,failed) {
   if(shareMode)return false;
+  if(linesDemo)return complete();
   let result;writeAttempts++;
   try {
     // After a failed write the next one resends through retrySave, which first checks whether a timed-out PUT landed.
@@ -1676,7 +1685,29 @@ function cameraChanged() {
 function updateGraphCount(visible=visibleGraph(displayGraph)) {
   setText($('#graph-count'),'{visible} / {total} 个节点 · {relations} 条关联{packages}{selected}',{visible:visible.nodes.filter(node=>!node.workPackage).length,total:data.nodes.length,relations:data.edges.length,packages:packageNodes.size?{key:' · {count} 个工作项',params:{count:packageNodes.size}}:'',selected:selectedIds.size>1?{key:' · 已选 {count} 个节点',params:{count:selectedIds.size}}:''});
 }
+function drawSmokeEdges(nodes,edges,byId) {
+  const dashed=edges.filter(edge=>edge.type!=='contains');
+  const boxes=nodes.map(({id})=>{const n=byId.get(id);return {id,x:n.x,y:n.y,width:sizes[id]?.width||n.width||WIDTH,height:sizes[id]?.height||150};});
+  const routes=routeRearRelationships(boxes,dashed),chipSizes=new Map();
+  for(const edge of dashed)if(edge.type!=='relates'){const b=measureRelationshipLabel(t(RELATIONS[edge.type]));chipSizes.set(edge.id,{w:Math.ceil(b.width)+12,h:16});}
+  const chips=placeRelationshipChips(routes,boxes,chipSizes),labels=[],activeLabels=[];
+  const lines=edges.map(e=>{
+    const a=byId.get(e.source),b=byId.get(e.target),active=selectedIds.has(e.source)||selectedIds.has(e.target);
+    if(e.type==='contains')return `<g class="edge ${active?'edge-active':''}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><path d="${containmentPath(a,b,sizes)}"/></g>`;
+    const meaning=t(RELATIONS[e.type]),radius=Math.min(sizes[a.id]?.cornerRadius??8,sizes[b.id]?.cornerRadius??8,8);
+    const d=roundedRelationshipPath(routes.get(e.id),radius,boxes),chip=chips.get(e.id);
+    if(chip)(active?activeLabels:labels).push(`<g data-edge-label="${esc(e.id)}" data-chip-for="${esc(e.source)} ${esc(e.target)}" class="edge-chip${active?' edge-label-active':''}" transform="translate(${chip.x} ${chip.y})"><rect x="${-chip.w/2}" y="${-chip.h/2}" width="${chip.w}" height="${chip.h}" rx="4"/><text class="edge-label" text-anchor="middle" dominant-baseline="central">${esc(meaning)}</text></g>`);
+    return `<g class="edge cross ${active?'edge-active':''}" data-edge="${esc(e.id)}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><title>${esc(meaning)}${getLocale()==='zh'?'：':': '}${esc(a.title)} → ${esc(b.title)}</title><path class="edge-halo" d="${d}"/><path d="${d}"/></g>`;
+  }).join('');
+  return {lines,labels,activeLabels};
+}
 function drawEdges({nodes,edges}=visibleGraph(displayGraph),byId=new Map(nodes.map(n=>[n.id,n]))) {
+  if(lineScheme){
+    const {lines,labels,activeLabels}=drawSmokeEdges(nodes,edges,byId);
+    edgeLayer.innerHTML=`${lines}<g class="edge-labels"><g>${labels.join('')}</g><g>${activeLabels.join('')}</g></g>`;
+    edgeLayer.classList.toggle('has-active',edges.some(e=>selectedIds.has(e.source)||selectedIds.has(e.target)));
+    return indexEdgeViews(edges);
+  }
   const dashed=edges.filter(edge=>edge.type!=='contains'),groups=new Map(),offsets=new Map();
   const boxes=dashed.length?nodes.map(({id})=>{
     const n=byId.get(id);
@@ -1730,6 +1761,9 @@ function drawEdges({nodes,edges}=visibleGraph(displayGraph),byId=new Map(nodes.m
     if(relationshipPathsByGeometry.size>2)relationshipPathsByGeometry.delete(relationshipPathsByGeometry.keys().next().value);
   }
   edgeLayer.innerHTML=`${lines}<g class="edge-labels"><g>${labels.join('')}</g><g>${activeLabels.join('')}</g></g>`;
+  indexEdgeViews(edges);
+}
+function indexEdgeViews(edges) {
   const labelById=new Map([...edgeLayer.querySelectorAll('[data-edge-label]')].map(el=>[el.dataset.edgeLabel,el]));
   solidEdgesByNode=new Map();
   edgeViews=edges.map((edge,index)=>{
@@ -1756,6 +1790,7 @@ function paintStorySelection() {
     label.classList.toggle('edge-label-active',active);
     labels.children[Number(active)].append(label);
   }
+  if(lineScheme)edgeLayer.classList.toggle('has-active',edgeViews.some(view=>view.group.classList.contains('edge-active')));
   updateGraphCount();
 }
 function measureRelationshipLabel(value) {

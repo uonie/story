@@ -478,3 +478,21 @@ body.share-readonly #add,body.share-readonly #undo,body.share-readonly #redo,bod
 .app-fullscreen main::before{content:none!important}
 .app-fullscreen .view-content{margin:0!important}
 .app-fullscreen .view-content>.view-frame{border:0;border-radius:0}
+
+/* Relationship line smoke (?lines=) */
+#edges.lines-smoke .edge path{stroke:var(--ln);stroke-width:var(--lw-solid);opacity:1;fill:none;transition:stroke .12s,stroke-width .12s,opacity .12s}
+#edges.lines-smoke .edge.cross path{stroke:var(--ln);stroke-width:var(--lw-dashed);stroke-dasharray:var(--ldash);stroke-linecap:butt;opacity:1}
+#viewport{--lbg:#F7F9FC}#viewport[data-background="white"]{--lbg:#fff}#viewport[data-background="gray"]{--lbg:#EEF1F5}
+#edges.lines-smoke .edge.cross path.edge-halo,#edges.lines-smoke .edge-active path.edge-halo{stroke:var(--lbg)!important;stroke-width:calc(var(--lw-dashed) + 3px);stroke-dasharray:none;pointer-events:none}
+#edges.lines-smoke .edge-chip rect{fill:var(--lchip);stroke:none}
+#edges.lines-smoke .edge-chip .edge-label{font-size:10px;fill:var(--ltext);stroke:none}
+#edges.lines-smoke .edge-chip{transition:opacity .12s}
+#edges.lines-smoke .edge-active path:not(.edge-halo),#edges.lines-smoke .edge.cross:hover path:not(.edge-halo){stroke:var(--la)!important;stroke-width:var(--lw-active)}
+#edges.lines-smoke .edge-chip.edge-label-active rect{fill:var(--la)}
+#edges.lines-smoke .edge-chip.edge-label-active .edge-label{fill:#fff}
+#edges.lines-smoke.ls-focus.has-active .edge:not(.edge-active){opacity:.28}
+#edges.lines-smoke.ls-focus.has-active .edge-chip:not(.edge-label-active){opacity:.35}
+#edges.lines-smoke.ls-accent .edge-chip.edge-label-active rect{fill:var(--lchip)}
+#edges.lines-smoke.ls-accent .edge-chip.edge-label-active .edge-label{fill:var(--la);font-weight:600}
+#edges.lines-smoke.ls-glow .edge-active path.edge-halo{stroke:var(--la)!important;opacity:.16;stroke-width:calc(var(--lw-active) + 6px);stroke-linecap:round}
+#edges.lines-smoke.ls-glow .edge.edge-active:not(.cross) path{filter:drop-shadow(0 0 2px color-mix(in srgb,var(--la) 45%,transparent))}

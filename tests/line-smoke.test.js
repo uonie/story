@@ -1,0 +1,35 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseLineScheme, routeRearRelationships, placeRelationshipChips } from '../src/line-smoke.js';
+
+const boxes = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, x: 336, y: 90 + i * 96, width: 224, height: 32 }));
+
+test('parseLineScheme falls back to defaults and ignores unknown parts', () => {
+  assert.equal(parseLineScheme(''), null);
+  assert.deepEqual(parseLineScheme('?lines=1'), { color: 'sage', weight: 'regular', select: 'focus', key: 'sage-regular-focus' });
+  assert.deepEqual(parseLineScheme('?lines=slate-bold-glow'), { color: 'slate', weight: 'bold', select: 'glow', key: 'slate-bold-glow' });
+});
+
+test('rear routes leave from the right side and nest stacked spans on separate lanes', () => {
+  const routes = routeRearRelationships(boxes, [
+    { id: 'ad', source: 'a', target: 'd' }, { id: 'ac', source: 'a', target: 'c' }, { id: 'ab', source: 'a', target: 'b' }
+  ]);
+  const lane = id => Math.max(...routes.get(id).map(point => point.x));
+  for (const points of routes.values()) {
+    assert.equal(points[0].x, 560);
+    assert.equal(points.at(-1).x, 560);
+    assert.ok(points.every(point => point.x >= 560), 'never crosses in front of the cards');
+  }
+  assert.ok(lane('ab') < lane('ac') && lane('ac') < lane('ad'), 'longer spans run further behind');
+});
+
+test('relationship chips avoid cards and each other', () => {
+  const routes = routeRearRelationships(boxes, [
+    { id: 'ad', source: 'a', target: 'd' }, { id: 'ac', source: 'a', target: 'c' }, { id: 'ab', source: 'a', target: 'b' }
+  ]);
+  const chips = [...placeRelationshipChips(routes, boxes, new Map([...routes.keys()].map(id => [id, { w: 34, h: 16 }]))).values()];
+  assert.equal(chips.length, 3);
+  const overlap = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+  chips.forEach((chip, i) => chips.slice(i + 1).forEach(other => assert.ok(!overlap(chip, other))));
+  for (const chip of chips) for (const box of boxes) assert.ok(!overlap(chip, { x: box.x + box.width / 2, y: box.y + box.height / 2, w: box.width, h: box.height }));
+});
