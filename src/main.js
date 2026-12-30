@@ -1,4 +1,4 @@
-import { TYPES, RELATIONS, STORAGE_KEY, WIDTH, MIN_WIDTH, NEW_NODE_WIDTH, MAX_WIDTH, GAP, PALETTE, DEFAULT_HIGHLIGHT_COLOR, compactLayout, containmentPath, createRelationshipRouter, roundedRelationshipPath, visibleGraph, nodeColors, colorDescendants, commonNodeRelations, directNodeRelations, saveNodeRelation, saveDirectNodeRelation, prepareSelectedNodeUpdate, updateSelectedNodes, deleteSelectedNodes, updateSelectedRelations, prepareSiblingWidthSnap, sortWorkPackages, moveWorkPackage, projectWorkPackages, prepareNodeMove, moveNode, addRelativeNode, validateData, applyBoardMoveDates, listTracks, trackHasContent, trackStoryNeighborIds, setTrackPrimary, deleteTrack, transferTrackLane, assertTrackPrimariesRetained, boardLaneSubtreeIds } from './model.js';
+import { TYPES, RELATIONS, STORAGE_KEY, WIDTH, MIN_WIDTH, NEW_NODE_WIDTH, MAX_WIDTH, GAP, PALETTE, DEFAULT_HIGHLIGHT_COLOR, compactLayout, containmentPath, roundedRelationshipPath, visibleGraph, nodeColors, colorDescendants, commonNodeRelations, directNodeRelations, saveNodeRelation, saveDirectNodeRelation, prepareSelectedNodeUpdate, updateSelectedNodes, deleteSelectedNodes, updateSelectedRelations, prepareSiblingWidthSnap, sortWorkPackages, moveWorkPackage, projectWorkPackages, prepareNodeMove, moveNode, addRelativeNode, validateData, applyBoardMoveDates, listTracks, trackHasContent, trackStoryNeighborIds, setTrackPrimary, deleteTrack, transferTrackLane, assertTrackPrimariesRetained, boardLaneSubtreeIds } from './model.js';
 import { DEFAULT_VIEWPORT, migrateWorkspace, validateWorkspace, activeCustomers, addCustomer, customerShortcut, normalizeCustomerShortcut, setCustomerArchived, removeCustomer, serializeWorkspace, serializeCustomerBackup, persistWorkspace, restoreWorkspace, WORKSPACE_BACKUP_LIMIT } from './customers.js';
 import { CUSTOMER_LOGO_TYPES, prepareCustomerLogo, checkCustomerLogoPixels } from './customer-logo.js';
 import { planCustomerImport, restoreMissingWiki, undoCustomerImport, validateImportWorkspace } from './customer-import-model.js';
@@ -19,9 +19,7 @@ import { adaptSharedCustomer } from './shared-adapter.js';
 import { appFullscreen, FULLSCREEN_ICON } from './fullscreen.js';
 import { homeNotice } from './home-notice.js';
 import { MIN_ZOOM, MAX_ZOOM, RAIL_KEY, pinchCamera, railCollapsed } from './touch-gestures.js';
-import { LINE_WEIGHTS, bundleRelationshipPaths, parseLineScheme, lineSchemeStyle, routeRearRelationships, placeRelationshipChips, createLinesDemo, mountLineSchemePanel } from './line-smoke.js';
-let lineScheme=parseLineScheme(location.search);const linesPanel=new URLSearchParams(location.search).has('lines'),linesDemo=new URLSearchParams(location.search).has('linesDemo');
-const demoTrees=()=>new URLSearchParams(location.search).get('linesDemo')==='2'?2:1;
+import { bundleRelationshipPaths, routeRearRelationships, placeRelationshipChips } from './relationship-lines.js';
 
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => crypto.randomUUID();
@@ -58,7 +56,9 @@ let openProjectId=null,displayGraph,packageNodes=new Map(),packageCreating=null;
 let customerDrag=null,suppressCustomerClick=false;
 let projectFocus=null,focusReturnState=null;
 let lastProjectEdit=null;
-const relationshipPathsByGeometry=new Map();
+// Relationship dashes are 3px on, 3px off; shared runs lock to this period so overlaps stay one dashed line.
+const RELATION_DASH_PERIOD=6;
+let relationshipLayoutCache=null;
 let gestureFrame=null,edgeViews=[],solidEdgesByNode=new Map();
 const relationshipLabelBounds=new Map();
 let languageLayoutOnly=false;
@@ -111,7 +111,6 @@ const app = document.querySelector('#app');
 const hosted = document.querySelector('meta[name=udon-mode][content=hosted]') ?
   await (await import('./hosted.js')).connectHosted(app) : null;
 if(hosted)workspace={...hosted.workspace,view:'home'};
-else if(linesDemo)workspace={...migrateWorkspace(createLinesDemo(demoTrees())),view:'customer'};
 else {
   try { workspace = restoreWorkspace(localStorage) || migrateWorkspace(createSeed()); }
   catch (error) { workspace = migrateWorkspace(createSeed()); loadError = t('本机数据读取失败：{error} 原存储未覆盖，请先导出当前演示或导入有效备份。',{error:error.message}); }
@@ -206,19 +205,6 @@ if(hosted){
 }
 const viewport = $('#viewport');
 const nodeLayer = $('#nodes'), edgeLayer = $('#edges'), world = $('#world'), zoomLabel = $('#zoom-label');
-function applyLineScheme(scheme){
-  lineScheme=scheme;
-  edgeLayer.classList.remove('lines-smoke','ls-accent','ls-focus','ls-glow','has-active');
-  if(!scheme){edgeLayer.removeAttribute('style');delete edgeLayer.dataset.lines;return;}
-  edgeLayer.classList.add('lines-smoke',`ls-${scheme.select}`);
-  edgeLayer.setAttribute('style',lineSchemeStyle(scheme));
-  edgeLayer.dataset.lines=scheme.key;
-}
-applyLineScheme(lineScheme);
-if(linesPanel||linesDemo)mountLineSchemePanel(viewport,lineScheme,scheme=>{applyLineScheme(scheme);render(true,false,false);},linesDemo?{trees:demoTrees(),onTrees:trees=>{
-  workspace={...migrateWorkspace(createLinesDemo(trees)),view:'customer'};loadCustomer();history=[];drag=null;
-  selected='ld-a';selectedIds=new Set(['ld-a']);render();fit();
-}}:null);
 const dropMarker=$('#drop-marker'),dropMessage=$('#drop-message');
 viewport.tabIndex=0;
 viewport.setAttribute('role','region');
@@ -268,7 +254,6 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('#backgr
 function syncCustomer() {const customer=currentCustomer();if(customer)customer.graph=nodeDraft?.before||data;}
 function writeWorkspace(next,options,complete,failed) {
   if(shareMode)return false;
-  if(linesDemo)return complete();
   let result;writeAttempts++;
   try {
     // After a failed write the next one resends through retrySave, which first checks whether a timed-out PUT landed.
@@ -1700,13 +1685,18 @@ function trimSharedPorts(points){
   const toward=(p,q)=>({x:p.x+Math.sign(q.x-p.x)*Math.min(8,Math.abs(q.x-p.x)),y:p.y+Math.sign(q.y-p.y)*Math.min(8,Math.abs(q.y-p.y))});
   return [toward(points[0],points[1]),...points.slice(1,-1),toward(points.at(-1),points.at(-2))];
 }
-function drawSmokeEdges(nodes,edges,byId) {
+function drawRelationshipEdges(nodes,edges,byId) {
   const dashed=edges.filter(edge=>edge.type!=='contains');
   const boxes=nodes.map(({id})=>{const n=byId.get(id);return {id,x:n.x,y:n.y,width:sizes[id]?.width||n.width||WIDTH,height:sizes[id]?.height||150};});
   const chipSizes=new Map();
   for(const edge of dashed)if(edge.type!=='relates'){const b=measureRelationshipLabel(t(RELATIONS[edge.type]));chipSizes.set(edge.id,{w:Math.ceil(b.width)+12,h:16});}
-  const routes=routeRearRelationships(boxes,dashed,{labels:chipSizes});
-  const chips=placeRelationshipChips(routes,boxes,chipSizes),labels=[],activeLabels=[];
+  // Routing only depends on geometry and labels, so selection-only redraws reuse the last layout.
+  const key=JSON.stringify([boxes,dashed.map(e=>[e.id,e.source,e.target,e.type]),[...chipSizes]]);
+  if(relationshipLayoutCache?.key!==key){
+    const routes=routeRearRelationships(boxes,dashed,{labels:chipSizes});
+    relationshipLayoutCache={key,routes,chips:placeRelationshipChips(routes,boxes,chipSizes)};
+  }
+  const {routes,chips}=relationshipLayoutCache,labels=[],activeLabels=[];
   // Layering: idle relationship lines (and their halos) under all hierarchy lines; selected lines on top.
   const layers={cross:[],contains:[],active:[]},layerEdges={cross:[],contains:[],active:[]},drawn=[];
   edges.forEach(e=>{
@@ -1720,72 +1710,16 @@ function drawSmokeEdges(nodes,edges,byId) {
     (active?layers.active:layers.cross).push(`<g class="edge cross ${active?'edge-active':''}" data-edge="${esc(e.id)}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><title>${esc(meaning)}${getLocale()==='zh'?'：':': '}${esc(a.title)} → ${esc(b.title)}</title><path class="edge-halo" d="${halo}"/>${[route[0],route.at(-1)].map(p=>`<circle class="edge-port" cx="${p.x+2.5}" cy="${p.y}" r="2.5"/>`).join('')}<path d="${d}"/></g>`);
   });
   // Idle dashes come from one shared bundle: overlapping runs are drawn once, phase-locked to the canvas.
-  const period=LINE_WEIGHTS[lineScheme.weight].dash.split(' ').reduce((sum,n)=>sum+Number(n),0);
+  const period=RELATION_DASH_PERIOD;
   const bundle=bundleRelationshipPaths(drawn,period).map(({d,offset})=>`<path d="${d}" style="stroke-dashoffset:${offset}"/>`).join('');
   const lines=[`<g class="edge-bundle">${bundle}</g>`,...layers.cross,...layers.contains,...layers.active].join('');
   return {lines,labels,activeLabels,order:[...layerEdges.cross,...layerEdges.contains,...layerEdges.active]};
 }
 function drawEdges({nodes,edges}=visibleGraph(displayGraph),byId=new Map(nodes.map(n=>[n.id,n]))) {
-  if(lineScheme){
-    const {lines,labels,activeLabels,order}=drawSmokeEdges(nodes,edges,byId);
-    edgeLayer.innerHTML=`${lines}<g class="edge-labels"><g>${labels.join('')}</g><g>${activeLabels.join('')}</g></g>`;
-    edgeLayer.classList.toggle('has-active',edges.some(e=>selectedIds.has(e.source)||selectedIds.has(e.target)));
-    return indexEdgeViews(order);
-  }
-  const dashed=edges.filter(edge=>edge.type!=='contains'),groups=new Map(),offsets=new Map();
-  const boxes=dashed.length?nodes.map(({id})=>{
-    const n=byId.get(id);
-    return {id,x:n.x,y:n.y,width:sizes[id]?.width||n.width||WIDTH,height:sizes[id]?.height||150,ports:[]};
-  }):[];
-  const boxById=new Map(boxes.map(box=>[box.id,box]));
-  for(const edge of dashed){
-    const key=JSON.stringify([edge.source,edge.target].sort());
-    if(!groups.has(key))groups.set(key,[]);
-    groups.get(key).push(edge);
-  }
-  for(const group of groups.values())group.forEach((edge,i)=>{
-    const offset=(i-(group.length-1)/2)*6;offsets.set(edge.id,offset);
-    boxById.get(edge.source).ports.push(offset);boxById.get(edge.target).ports.push(offset);
-  });
-  const geometry=dashed.length?JSON.stringify(boxes):null;
-  const cached=relationshipPathsByGeometry.get(geometry),paths=new Map();
-  let router;
-  const labels=[],activeLabels=[];
-  const lines=edges.map(e => {
-    const a=byId.get(e.source),b=byId.get(e.target);
-    const cross=e.type!=='contains', active=selectedIds.has(e.source)||selectedIds.has(e.target);
-    if(cross){
-      const meaning=t(RELATIONS[e.type]);
-      const radius=Math.min(sizes[a.id].cornerRadius,sizes[b.id].cornerRadius),key=JSON.stringify([e.source,e.target,e.type,offsets.get(e.id),radius,getLocale()]);
-      let path=cached?.get(key);
-      if(!path){
-        router??=createRelationshipRouter(boxes);
-        const route=router(e.source,e.target,offsets.get(e.id)),d=roundedRelationshipPath(route,radius,boxes);
-        let label=null,longest=0;
-        for(let i=1;i<route.length;i++){
-          const p=route[i-1],q=route[i],length=Math.abs(p.x-q.x);
-          if(p.y!==q.y||length<32||length<=longest)continue;
-          const x=(p.x+q.x)/2,y=p.y;
-          const bounds=measureRelationshipLabel(meaning);
-          if(boxes.some(box=>intersectsLabel(box,x,y,bounds)))continue;
-          label={x,y};longest=length;
-        }
-        path={d,label};
-      }
-      paths.set(key,path);
-      const {d,label}=path;
-      if(label&&e.type!=='relates')(active?activeLabels:labels).push(`<text data-edge-label="${esc(e.id)}" class="edge-label${active?' edge-label-active':''}" x="${label.x}" y="${label.y}" text-anchor="middle" dominant-baseline="central">${esc(meaning)}</text>`);
-      return `<g class="edge cross ${active?'edge-active':''}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><title>${esc(meaning)}${getLocale()==='zh'?'：':': '}${esc(a.title)} → ${esc(b.title)}</title><path d="${d}"/></g>`;
-    }
-    return `<g class="edge ${active?'edge-active':''}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><path d="${containmentPath(a,b,sizes)}"/></g>`;
-  }).join('');
-  if(geometry!==null){
-    // Keep only paths, not routing grids, for the two most recent geometries.
-    relationshipPathsByGeometry.delete(geometry);relationshipPathsByGeometry.set(geometry,paths);
-    if(relationshipPathsByGeometry.size>2)relationshipPathsByGeometry.delete(relationshipPathsByGeometry.keys().next().value);
-  }
+  const {lines,labels,activeLabels,order}=drawRelationshipEdges(nodes,edges,byId);
   edgeLayer.innerHTML=`${lines}<g class="edge-labels"><g>${labels.join('')}</g><g>${activeLabels.join('')}</g></g>`;
-  indexEdgeViews(edges);
+  edgeLayer.classList.toggle('has-active',edges.some(e=>selectedIds.has(e.source)||selectedIds.has(e.target)));
+  indexEdgeViews(order);
 }
 function indexEdgeViews(edges) {
   const labelById=new Map([...edgeLayer.querySelectorAll('[data-edge-label]')].map(el=>[el.dataset.edgeLabel,el]));
@@ -1815,13 +1749,11 @@ function paintStorySelection() {
     label.classList.toggle('edge-label-active',active);
     labels.children[Number(active)].append(label);
   }
-  if(lineScheme){
-    // Restack: idle relationship lines, then hierarchy lines, then selected lines; labels stay last.
-    const rank=view=>view.group.classList.contains('edge-active')?2:view.edge.type==='contains'?1:0;
-    edgeViews=[...edgeViews].sort((a,b)=>rank(a)-rank(b));
-    for(const view of edgeViews)edgeLayer.insertBefore(view.group,labels);
-    edgeLayer.classList.toggle('has-active',edgeViews.some(view=>view.group.classList.contains('edge-active')));
-  }
+  // Restack: idle relationship lines, then hierarchy lines, then selected lines; labels stay last.
+  const rank=view=>view.group.classList.contains('edge-active')?2:view.edge.type==='contains'?1:0;
+  edgeViews=[...edgeViews].sort((a,b)=>rank(a)-rank(b));
+  for(const view of edgeViews)edgeLayer.insertBefore(view.group,labels);
+  edgeLayer.classList.toggle('has-active',edgeViews.some(view=>view.group.classList.contains('edge-active')));
   updateGraphCount();
 }
 function measureRelationshipLabel(value) {
@@ -1832,9 +1764,6 @@ function measureRelationshipLabel(value) {
   svg.append(text);
   const {x,y,width,height}=text.getBBox(),bounds={x,y,width,height};text.remove();
   relationshipLabelBounds.set(value,bounds);return bounds;
-}
-function intersectsLabel(box,x,y,bounds) {
-  return x+bounds.x<box.x+box.width+3&&x+bounds.x+bounds.width>box.x-3&&y+bounds.y<box.y+box.height+3&&y+bounds.y+bounds.height>box.y-3;
 }
 function patchCanvasElement(current,desired) {
   const editing=current.matches('.node.inline-editing');
@@ -3515,7 +3444,6 @@ if(hosted){
   sharing=(await import('./customer-sharing.js')).createCustomerSharing({app,hosted,notify,onNavigation:renderNavigation,onIndex:()=>{renderCustomerRail();paintShareButton();}});
   void sharing.refresh();
 }
-if(linesDemo&&!selected&&data.nodes.some(node=>node.id==='ld-a')){selected='ld-a';selectedIds=new Set(['ld-a']);}
 render();
 restoreStoryCamera();
 if(hosted)hosted.attach({drafts:hasDrafts,onStatus:updateHostedStatus,notify,browseWhileSaving:event=>isDeferrableNavClick(event)||browseStoryWhileSaving(event),isPreparingSave:()=>!!pendingNodeTrack});

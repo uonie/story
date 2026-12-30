@@ -1,15 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bundleRelationshipPaths, parseLineScheme, routeRearRelationships, placeRelationshipChips, createLinesDemo } from '../src/line-smoke.js';
+import { bundleRelationshipPaths, routeRearRelationships, placeRelationshipChips } from '../src/relationship-lines.js';
 
 const boxes = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, x: 336, y: 90 + i * 96, width: 224, height: 32 }));
-
-test('parseLineScheme falls back to defaults and ignores unknown parts', () => {
-  assert.equal(parseLineScheme(''), null);
-  assert.deepEqual(parseLineScheme('?lines=1'), { color: 'slate', weight: 'regular', select: 'focus', key: 'slate-regular-focus' });
-  assert.deepEqual(parseLineScheme('?lines=sage-bold-glow'), { color: 'slate', weight: 'regular', select: 'focus', key: 'slate-regular-focus' }, 'retired options fall back');
-  assert.equal(parseLineScheme('?lines=slate-fine-focus').key, 'slate-fine-focus');
-});
 
 test('rear routes leave from the right side and share one trunk lane for stacked spans', () => {
   const routes = routeRearRelationships(boxes, [
@@ -96,15 +89,4 @@ test('bundled paths draw shared runs once with a canvas-locked dash phase', () =
   const runs = bundleRelationshipPaths(['M0 0 L0 10 L0 30', 'M0 5 L0 20', 'M3 0 L9 0'], 8);
   assert.deepEqual(runs.map(r => r.d), ['M0 0 L0 30', 'M3 0 L9 0']);
   assert.deepEqual(runs.map(r => r.offset), [0, 3]);
-});
-
-test('two-tree demo adds an independent root with labelled cross-tree relations', () => {
-  const one = createLinesDemo(1), two = createLinesDemo(2);
-  const roots = ws => ws.nodes.filter(n => !ws.edges.some(e => e.type === 'contains' && e.target === n.id)).map(n => n.id);
-  assert.deepEqual(roots(one), ['ld-root']);
-  assert.deepEqual(roots(two), ['ld-root', 'ld-t2']);
-  const second = new Set(['ld-t2', 'ld-e', 'ld-f', 'ld-e1', 'ld-e2', 'ld-f1', 'ld-f1a', 'ld-f2']);
-  const crossTree = two.edges.filter(e => e.type !== 'contains' && second.has(e.source) !== second.has(e.target));
-  assert.equal(crossTree.length, 6);
-  assert.equal(one.edges.some(e => second.has(e.target)), false);
 });
