@@ -25,7 +25,7 @@ export default {
   '信息卡片内容最多 {max} 字。':'Information card content is limited to {max} characters.',
   '双击编辑标题，拖动标题移动卡片；Enter 编辑，方向键移动':'Double-click to edit the title; drag to move the card. Enter edits; arrow keys move.',
   '双击编辑内容；Enter 编辑':'Double-click to edit content; Enter edits.',
-  '双击更改卡片颜色；Enter 打开色卡':'Double-click to change card color; Enter opens the palette.',
+  '单击更改卡片颜色；Enter 打开色卡':'Click to change card color; Enter opens the palette.',
   '浅色矩阵':'Light matrix',
   '背景设置未保存，请重试。':'Background settings were not saved. Please try again.',
   '重试保存背景':'Retry saving background',

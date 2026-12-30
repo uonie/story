@@ -373,7 +373,7 @@ try {
   await mouseClick('.know-me-stage');
   const decoration = selector=>evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)}),r=el.getBoundingClientRect(),s=getComputedStyle(el);return {width:r.width,height:r.height,background:s.backgroundColor,border:s.border,outline:s.outline,shadow:s.boxShadow,transform:s.transform,radius:s.borderRadius};})()`);
   const staticBar=await decoration(`${firstSelector} .know-me-color`);
-  const barPoint=await evaluate(`(()=>{const r=document.querySelector('${firstSelector} .know-me-color').getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+12};})()`);
+  const barPoint=await evaluate(`(()=>{const r=document.querySelector('${firstSelector} .know-me-color').getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};})()`);
   await send('Input.dispatchMouseEvent',{type:'mouseMoved',...barPoint});
   assert.deepEqual(await decoration(`${firstSelector} .know-me-color`),staticBar,'hover never changes left color bar geometry or decoration');
   const staticCard=await decoration(firstSelector);
@@ -389,7 +389,7 @@ try {
   for (const selector of [`${firstSelector} input`,`${firstSelector} textarea`,`${firstSelector} .know-me-color`]) {
     const point=await evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)}),r=el.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+10};})()`);
     await send('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).cursor`),'default');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).cursor`),selector.endsWith('.know-me-color')?'pointer':'default');
   }
   await mouseClick(`${firstSelector} input`);
   await send('Input.insertText',{text:'must not edit'});
@@ -448,12 +448,11 @@ try {
   await drag(`${firstSelector} textarea`,24,20);
   assert.deepEqual(await state(),editingGeometry,'drag in the editing field selects text instead of moving the card');
   await mouseClick(`${firstSelector} [data-know-me-action="palette"]`);
-  assert.equal(await evaluate('document.querySelector(".know-me-palette-dialog").open'),false);
-  await doubleClick(`${firstSelector} [data-know-me-action="palette"]`);
+  await poll(()=>evaluate('document.querySelector(".know-me-palette-dialog").open'));
   assert.equal(await evaluate('document.querySelectorAll("[data-know-me-color]").length'),39);
   await click('[data-know-me-color="#F4364C"]');
   assert.equal((await state())[0].color,'#F4364C');
-  assert.match(await evaluate(`getComputedStyle(document.querySelector('${firstSelector} .know-me-color')).backgroundImage`),/^linear-gradient\(rgba\(244, 54, 76, 0\.5\), rgb\(255, 255, 255\)\)$/,'picked colour at 50% opacity fades to pure white on the accent bar');
+  assert.deepEqual(await evaluate(`(()=>{const el=document.querySelector('${firstSelector} .know-me-color'),s=getComputedStyle(el),r=el.getBoundingClientRect();return[s.backgroundColor,s.backgroundImage,r.width,r.height,s.borderRadius,s.cursor];})()`),['rgb(244, 54, 76)','none',8,8,'50%','pointer'],'picked colour fills the solid round colour dot');
   assert.equal(await evaluate('document.querySelector(".know-me-palette-dialog").open'),false);
   await click('[data-know-me-action="add"]'); await click('[data-know-me-action="add"]');
   cards=await state(); const second=cards[1].id,third=cards[2].id;
@@ -635,7 +634,7 @@ try {
   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[contentPoint]});
   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await poll(()=>evaluate('!document.querySelector(".know-me-content").readOnly'));
-  const colorPoint=await evaluate(`(()=>{const r=document.querySelector('.know-me-color').getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+12};})()`);
+  const colorPoint=await evaluate(`(()=>{const r=document.querySelector('.know-me-color').getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};})()`);
   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[colorPoint]});
   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await poll(()=>evaluate('document.querySelector(".know-me-palette-dialog").open'));

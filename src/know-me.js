@@ -27,8 +27,6 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
   }
   const root = doc.createElement('section'), controller = new win.AbortController();
   root.className = 'know-me';
-  const barVariant = new win.URLSearchParams(win.location?.search || '').get('bar');
-  if (['solid','ribbon','outline','dot','glow','tint'].includes(barVariant)) root.dataset.knowMeBar = barVariant;
   if (readOnly) { root.classList.add('is-readonly'); root.dataset.readonly = 'true'; }
   root.innerHTML = `<div class="know-me-error" role="alert" hidden><span></span><button type="button" data-know-me-action="retry"></button></div><div class="know-me-scroll"><div class="know-me-stage"><button type="button" class="know-me-add" data-know-me-action="add" data-know-me-label="添加信息卡片"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12"></path></svg></button></div></div><div class="know-me-background-tools"><div class="workspace-controls" role="group" data-know-me-label="customer.canvasControls"><button type="button" data-know-me-action="arrange" data-know-me-label="从左上角紧凑排列信息卡片"></button><button type="button" data-know-me-action="background" aria-expanded="false"></button></div><div class="know-me-background-menu" role="group" hidden>${[['matrix','浅色矩阵'],['white','纯白'],['dots','浅底斑点'],['gray','浅灰']].map(([id,label])=>`<button type="button" data-know-me-background="${id}" data-know-me-label="${label}"><span class="know-me-background-preview know-me-bg-${id}" aria-hidden="true"></span><span data-know-me-background-label="${label}"></span><span class="know-me-background-check" aria-hidden="true">✓</span></button>`).join('')}</div></div><dialog class="know-me-palette-dialog"><header><strong></strong><button type="button" data-know-me-action="close-palette">×</button></header><div class="know-me-palette"></div></dialog>`;
   host.append(root);
@@ -99,7 +97,7 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
     const element = doc.createElement('article');
     element.className = 'know-me-card';
     element.dataset.knowMeId = card.id;
-    const color = makeButton('palette','双击更改卡片颜色；Enter 打开色卡','');
+    const color = makeButton('palette','单击更改卡片颜色；Enter 打开色卡','');
     color.className = 'know-me-color';
     const heading = doc.createElement('div'); heading.className = 'know-me-heading';
     const title = doc.createElement('input');
@@ -162,7 +160,6 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
       element.style.left = `${card.x}px`; element.style.top = `${card.y}px`;
       element.style.width = `${card.width}px`; element.style.height = `${card.height}px`;
       element.style.setProperty('--know-me-color',card.color);
-      element.style.setProperty('--know-me-bar',`${card.color}80`);
       element.querySelector('textarea').style.height = `${card.height-element.querySelector('.know-me-heading').offsetHeight-CARD_CHROME}px`;
     }
     for (const [id,element] of elements) {
@@ -236,7 +233,7 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
   }
   async function openPalette(id,button) {
     if (readOnly) return;
-    if (!await flush()) return;
+    if (!await flush() || paletteDialog.open) return;
     closeBackground();
     paletteId = id; paletteReturn = button;
     const card = cardFor(id);
@@ -282,9 +279,7 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
   listen(root,'dblclick',event=>{
     if (readOnly) return;
     const field = event.target.closest('[data-know-me-field]');
-    if (field) { enterEdit(field); return; }
-    const color = event.target.closest('[data-know-me-action="palette"]');
-    if (color) openPalette(color.closest('[data-know-me-id]').dataset.knowMeId,color);
+    if (field) enterEdit(field);
   });
   listen(root,'input',event=>{
     const field = event.target.dataset.knowMeField;
@@ -357,7 +352,7 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
     }
     if (action === 'close-palette') { closePalette(); return; }
     if (action === 'palette') {
-      if (event.detail === 0 || touchTarget === button) openPalette(id,button);
+      openPalette(id,button);
       touchTarget=null; return;
     }
     if (action === 'add') {

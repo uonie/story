@@ -3035,7 +3035,7 @@ async function checkKnowMeIntegration(){
     assert.equal(metrics.successPrompt,false,'Know Me does not show an information-saved success prompt');
     for(const selector of [title,content,'[data-know-me-id="note-a"] [data-know-me-action="palette"]']){
       await send('Input.dispatchMouseEvent',{type:'mouseMoved',...await rect(selector)});
-      assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).cursor`),'default','readonly hover keeps the ordinary cursor');
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).cursor`),selector.endsWith('"palette"]')?'pointer':'default','readonly hover keeps the ordinary cursor; the clickable colour dot shows a pointer');
     }
     const remove='[data-know-me-id="note-a"] [data-know-me-action="delete"]';
     await send('Input.dispatchMouseEvent',{type:'mouseMoved',...await rect(remove)});await sleep(180);
@@ -3141,7 +3141,8 @@ async function checkKnowMeIntegration(){
   assert.deepEqual(await notes(),beforeResize,'resize preview has no persistence write');
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',...to,button:'left',clickCount:1});
   await poll(async()=>(await notes())[0].width===beforeResize[0].width+64);assert(await boxes());
-  await pointerClick('[data-know-me-id="note-a"] [data-know-me-action="palette"]',2);
+  await pointerClick('[data-know-me-id="note-a"] [data-know-me-action="palette"]');
+  await poll(()=>evaluate("document.querySelector('.know-me-palette-dialog').open"));
   assert.equal(await evaluate("document.querySelectorAll('[data-know-me-color]').length"),39);
   await pointerClick('[data-know-me-color="#F4364C"]');
   assert.equal((await notes())[0].color,'#F4364C');
