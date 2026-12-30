@@ -318,7 +318,7 @@ async function safeDashedRelationships(){
     const boxes=new Map([...document.querySelectorAll('#nodes .node')].map(el=>[el.dataset.id,el.getBoundingClientRect()]));
     const errors=[];
     for(const edge of document.querySelectorAll('#edges .edge.cross')){
-      const source=boxes.get(edge.dataset.source),target=boxes.get(edge.dataset.target),path=edge.querySelector('path'),d=path.getAttribute('d');
+      const source=boxes.get(edge.dataset.source),target=boxes.get(edge.dataset.target),path=edge.querySelector('path:not(.edge-halo)'),d=path.getAttribute('d');
       if(!source||!target){errors.push('hidden endpoint');continue;}
       if(path.hasAttribute('marker-end')||getComputedStyle(path).markerEnd!=='none'||/[CQSTHVZ]/i.test(d)){errors.push('arrow or unverified curve');continue;}
       const matrix=path.getScreenCTM(),points=[],segments=[];
@@ -327,8 +327,8 @@ async function safeDashedRelationships(){
         points.push(new DOMPoint(values[index],values[index+1]).matrixTransform(matrix));segments.push({type:match[1],values});
       }
       const first=points[0],last=points.at(-1),margin=5*Math.abs(matrix.a);
-      if(Math.abs(first.y-source.bottom)>.2||first.x<=source.left||first.x>=source.right||Math.abs(last.y-target.bottom)>.2||last.x<=target.left||last.x>=target.right)errors.push('not bottom anchored');
-      if(Math.abs(points[1].x-first.x)>.2||points[1].y<=first.y||Math.abs(points.at(-2).x-last.x)>.2||points.at(-2).y<=last.y)errors.push('not bottom exit/entry');
+      if(Math.abs(first.x-source.right)>.2||Math.abs(first.y-(source.top+source.bottom)/2)>.2||Math.abs(last.x-target.right)>.2||Math.abs(last.y-(target.top+target.bottom)/2)>.2)errors.push('not right-middle anchored');
+      if(Math.abs(points[1].y-first.y)>.2||points[1].x<=first.x||Math.abs(points.at(-2).y-last.y)>.2||points.at(-2).x<=last.x)errors.push('not rear exit/entry');
       for(let i=1;i<points.length;i++){
         const a=points[i-1],b=points[i],segment=segments[i],vertical=Math.abs(a.x-b.x)<.1;
         if(segment.type==='A'){
@@ -377,15 +377,15 @@ async function checkRightSideRoutes(){
   await reload(JSON.stringify(fixture));await click('#fit');await sleep(200);
   await noOverlap();
   assert(await evaluate(`(()=>{return [...document.querySelectorAll('.edge.cross')].every(edge=>{
-    const path=edge.querySelector('path'),matrix=path.getScreenCTM(),source=document.querySelector('[data-id="'+edge.dataset.source+'"]').getBoundingClientRect(),target=document.querySelector('[data-id="'+edge.dataset.target+'"]').getBoundingClientRect();
+    const path=edge.querySelector('path:not(.edge-halo)'),matrix=path.getScreenCTM(),source=document.querySelector('[data-id="'+edge.dataset.source+'"]').getBoundingClientRect(),target=document.querySelector('[data-id="'+edge.dataset.target+'"]').getBoundingClientRect();
     let previous=null,right=false;
     for(const match of path.getAttribute('d').matchAll(/([MLA])([^MLA]*)/g)){
       const values=match[2].match(/[-+]?\\d*\\.?\\d+(?:e[-+]?\\d+)?/gi).map(Number),index=match[1]==='A'?5:0,point=new DOMPoint(values[index],values[index+1]).matrixTransform(matrix);
       if(match[1]==='L'&&previous&&Math.abs(point.x-previous.x)<.1&&Math.abs(point.y-previous.y)>1&&point.x>Math.max(source.right,target.right)+2*Math.abs(matrix.a))right=true;
       previous=point;
     }
-    return right&&Number(getComputedStyle(path).opacity)===.34;
-  });})()`),'actual rounded SVG routes use local right-side spines with lighter unselected strokes');
+    return right&&(edge.classList.contains('edge-active')||getComputedStyle(path).stroke==='rgba(0, 0, 0, 0)'&&!!document.querySelector('#edges .edge-bundle path'));
+  });})()`),'actual rounded SVG routes use local right-side spines; unselected dashes are painted once by the light shared bundle');
   await reload(JSON.stringify(original));await click('#fit');await sleep(150);
 }
 async function checkRelationshipLabelLayers(){
@@ -405,14 +405,14 @@ async function checkRelationshipLabelLayers(){
     await evaluate(`(async()=>{const {setLocale}=await import('/src/i18n.js');setLocale(${JSON.stringify(locale)})})()`);
     if(locale==='en')await click('#zoom-in');
     const snapshot=await evaluate(`(()=>{
-      const svg=document.querySelector('#edges'),paths=[...svg.querySelectorAll('.edge > path')],labels=[...svg.querySelectorAll('text')];
+      const svg=document.querySelector('#edges'),paths=[...svg.querySelectorAll('.edge > path:not(.edge-halo)')],labels=[...svg.querySelectorAll('text')];
       const wanted=${JSON.stringify(active)},selected=labels.filter(label=>wanted.includes(label.textContent)),collisions=[],occluded=[];
       let clickPoint=null;
       for(const label of selected){
-        const box=label.getBBox(),y=Number(label.getAttribute('y')),type=label.textContent===wanted[0]?'owns':'supports';
+        const box=label.getBBox(),y=box.y+box.height/2,type=label.textContent===wanted[0]?'owns':'supports';
         for(const path of paths.filter(path=>path.parentElement.dataset.type!==type)){
           for(let x=box.x+1;x<box.x+box.width-1;x+=.5){
-            const point=new DOMPoint(x,y);
+            const point=new DOMPoint(x,y).matrixTransform(label.getScreenCTM()).matrixTransform(path.getScreenCTM().inverse());
             if(!path.isPointInStroke(point))continue;
             const otherType=path.parentElement.dataset.type;
             collisions.push([label.textContent,otherType]);
@@ -423,13 +423,20 @@ async function checkRelationshipLabelLayers(){
           }
         }
       }
+      for(const path of paths.filter(path=>path.parentElement.matches('.edge.cross.edge-active'))){
+        const length=path.getTotalLength();
+        for(let i=1;!clickPoint&&i<40;i++){
+          const {x,y}=path.getPointAtLength(length*i/40).matrixTransform(path.getScreenCTM());
+          if(document.elementFromPoint(x,y)===path)clickPoint={x,y};
+        }
+      }
       const bounds=labels.map(label=>label.getBoundingClientRect()),left=Math.min(...bounds.map(r=>r.left)),top=Math.min(...bounds.map(r=>r.top));
       const clip={x:left-24,y:top-24,width:Math.max(...bounds.map(r=>r.right))-left+48,height:Math.max(...bounds.map(r=>r.bottom))-top+48,scale:2};
       return {labels:labels.map(label=>label.textContent),collisions,occluded,clickPoint,clip,
         allLabelsInFront:labels.every(label=>paths.every(path=>path.compareDocumentPosition(label)&Node.DOCUMENT_POSITION_FOLLOWING)),
         genericTitle:svg.querySelector('.edge[data-type="relates"] title').textContent};
     })()`);
-    assert.deepEqual([...new Set(snapshot.collisions.map(([label])=>label))].sort(),[...active].sort(),`both highlighted labels intersect another dashed stroke (${snapshot.labels.join(', ')})`);
+    assert.deepEqual(snapshot.collisions,[],`highlighted labels sit clear of every other relationship stroke (${snapshot.labels.join(', ')})`);
     const phase=snapshot.occluded.length?'before':'after';
     await writeFile(resolve('artifacts',`story-label-overlap-${phase}-${locale}.png`),Buffer.from((await send('Page.captureScreenshot',{format:'png',clip:snapshot.clip})).data,'base64'));
     assert.deepEqual(snapshot.occluded,[],'no later line paints through either highlighted label');
@@ -3646,9 +3653,9 @@ try{
     const edge=data.edges[index],a=data.nodes.find(n=>n.id===edge.source),b=data.nodes.find(n=>n.id===edge.target);
     const card=document.querySelector('[data-id="demo-1"]');
     const height=parseFloat(getComputedStyle(card).height);
-    const forward=b.x>=a.x+card.offsetWidth;
-    const numbers=document.querySelectorAll('.edge > path')[index].getAttribute('d').match(/-?\\d+(?:\\.\\d+)?/g).map(Number);
-    return Math.abs(numbers[0]-(a.x+(forward?card.offsetWidth:card.offsetWidth/2)))<.01&&Math.abs(numbers[1]-(a.y+(forward?height/2:height)))<.01;
+    const path=document.querySelector('.edge[data-source="'+edge.source+'"][data-target="'+edge.target+'"] > path:not(.edge-halo)');
+    const numbers=path.getAttribute('d').match(/-?\\d+(?:\\.\\d+)?/g).map(Number);
+    return Math.abs(numbers[0]-(a.x+card.offsetWidth))<.01&&Math.abs(numbers[1]-(a.y+height/2))<.01;
   })()`),'edge must start on the resized card boundary');
   await fill('textarea[name="subtitle"]','  \n  ');await click('.save-node');
   assert.equal(await evaluate('document.querySelector(\'[data-id="demo-1"] .node-secondary\')'),null);
@@ -3819,7 +3826,7 @@ try{
   await evaluate("Storage.prototype.setItem=window.nodeSettingsSetItem");
   await fill('input[name="title"]',beforeSettingsFailure.nodes.find(n=>n.id===created.id).title);
   await click('[data-id="demo-1"]');
-  assert(await evaluate("(()=>{const faint=[...document.querySelectorAll('.edge.cross:not(.edge-active) path')],active=document.querySelector('.edge.cross.edge-active path');return faint.length>0&&faint.every(p=>getComputedStyle(p).opacity==='0.34')&&active&&getComputedStyle(active).opacity==='1';})()"),'only inactive dashed lines become lighter; selected relationships remain distinct');
+  assert(await evaluate("(()=>{const faint=[...document.querySelectorAll('#edges .edge.cross:not(.edge-active),#edges .edge-bundle')],active=document.querySelector('.edge.cross.edge-active path:not(.edge-halo)');return faint.length>1&&faint.every(g=>Number(getComputedStyle(g).opacity)<.5)&&active&&getComputedStyle(active.parentElement).opacity==='1'&&getComputedStyle(active).stroke!=='rgba(0, 0, 0, 0)';})()"),'only inactive dashed lines become lighter; selected relationships remain distinct');
   const beforeParentColor=await stored();
   await click('[data-color-field="leftColor"][data-color-value="#0078D4"]');
   const beforeChildrenColor=await stored();
@@ -3997,7 +4004,7 @@ try{
   await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:blankPoint.x+45,y:blankPoint.y+20,buttons:1,button:'left'});
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:blankPoint.x+45,y:blankPoint.y+20,button:'left',clickCount:1});
   assert(await evaluate("document.querySelector('[data-id=\"demo-1\"]').classList.contains('selected')"),'panning keeps the selected node');
-  const edgePoint=await evaluate("(()=>{const path=document.querySelector('.edge>path'),p=path.getPointAtLength(8),q=new DOMPoint(p.x,p.y).matrixTransform(path.getScreenCTM());return{x:q.x,y:q.y};})()");
+  const edgePoint=await evaluate("(()=>{const path=document.querySelector('.edge>path:not(.edge-halo)'),p=path.getPointAtLength(8),q=new DOMPoint(p.x,p.y).matrixTransform(path.getScreenCTM());return{x:q.x,y:q.y};})()");
   await send('Input.dispatchMouseEvent',{type:'mousePressed',...edgePoint,button:'left',clickCount:1});
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',...edgePoint,button:'left',clickCount:1});
   assert(await evaluate("document.querySelector('[data-id=\"demo-1\"]').classList.contains('selected')"),'connector clicks are not blank clicks');

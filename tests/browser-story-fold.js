@@ -155,7 +155,7 @@ export function readStoryCompactGeometry(ghostOffset=null) {
     const length=path.getTotalLength(),start=path.getPointAtLength(0),end=path.getPointAtLength(length);
     const distance=(p,x,y)=>Math.hypot(p.x-x,p.y-y);
     if((solid?distance(start,a.x+a.width,a.y+a.height/2)+distance(end,b.x,b.y+b.height/2):
-      distance(start,a.x+a.width/2,a.y+a.height)+distance(end,b.x+b.width/2,b.y+b.height))>.04)
+      distance(start,a.x+a.width,a.y+a.height/2)+distance(end,b.x+b.width,b.y+b.height/2))>.04)
       violations.push(`detached ${source} -> ${target}`);
     const obstacles=Object.entries(cards).filter(([id])=>id!==source&&id!==target);
     const count=Math.ceil(length/.5);
@@ -186,8 +186,9 @@ export async function verifyStoryCompactBranches({send,evaluate,readSaved,hosted
     const state=await evaluate(`(${readStoryCompactGeometry})(${JSON.stringify(ghost)})`);
     const visible=new Set(Object.keys(state.cards));
     assert.deepEqual(state.violations,[]);assert.equal(state.collision,false,'actual cards retain the minimum gap');
-    assert.deepEqual(state.edges.map(e=>[e.source,e.target,e.type]),fixture.edges.filter(e=>visible.has(e.source)&&visible.has(e.target))
-      .map(e=>[e.source,e.target,e.type]),'the actual SVG keeps all expected relationships in order');
+    const layered=fixture.edges.filter(e=>visible.has(e.source)&&visible.has(e.target));
+    assert.deepEqual(state.edges.map(e=>[e.source,e.target,e.type]),[...layered.filter(e=>e.type!=='contains'),...layered.filter(e=>e.type==='contains')]
+      .map(e=>[e.source,e.target,e.type]),'the actual SVG keeps all expected relationships, dashed ones beneath solid ones');
     return state;
   };
   const pointer=(type,p,pressed)=>send('Input.dispatchMouseEvent',{type,...p,button:type==='mouseMoved'?'none':'left',
