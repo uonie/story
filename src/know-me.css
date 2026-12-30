@@ -72,7 +72,8 @@
 .know-me[data-know-me-bar=outline] .know-me-color,.know-me[data-know-me-bar=outline] .know-me-color:hover{left:0;top:0;bottom:auto;width:16px;height:16px;border-radius:7px 0 0 0;background:linear-gradient(135deg,var(--know-me-color) 50%,transparent 50%)}
 .know-me[data-know-me-bar=outline] .know-me-color::after{inset:0}
 .know-me[data-know-me-bar=outline] .know-me-heading::after{background:color-mix(in srgb,var(--know-me-color) 22%,white)}
-.know-me[data-know-me-bar=dot] .know-me-color{left:8px;top:13px;bottom:auto;width:8px;height:8px;border-radius:50%;box-shadow:0 0 0 3px color-mix(in srgb,var(--know-me-color) 20%,transparent)}
+.know-me[data-know-me-bar=dot] .know-me-color,.know-me[data-know-me-bar=dot] .know-me-color:hover{left:8px;top:11.5px;bottom:auto;width:8px;height:8px;border-radius:50%;box-shadow:none}
+.know-me[data-know-me-bar=dot] .know-me-heading{padding-top:0;padding-bottom:1px}
 .know-me[data-know-me-bar=dot] .know-me-color::after{inset:-4px}
 .know-me[data-know-me-bar=glow] .know-me-card{border-color:color-mix(in srgb,var(--know-me-color) 35%,#e5e5e5);box-shadow:0 8px 20px -10px color-mix(in srgb,var(--know-me-color) 60%,transparent),0 1px 2px #0f172a08}
 .know-me[data-know-me-bar=glow] .know-me-color,.know-me[data-know-me-bar=glow] .know-me-color:hover{box-shadow:0 0 8px color-mix(in srgb,var(--know-me-color) 55%,transparent)}
