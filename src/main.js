@@ -21,6 +21,7 @@ import { homeNotice } from './home-notice.js';
 import { MIN_ZOOM, MAX_ZOOM, RAIL_KEY, pinchCamera, railCollapsed } from './touch-gestures.js';
 import { LINE_WEIGHTS, bundleRelationshipPaths, parseLineScheme, lineSchemeStyle, routeRearRelationships, placeRelationshipChips, createLinesDemo, mountLineSchemePanel } from './line-smoke.js';
 let lineScheme=parseLineScheme(location.search);const linesPanel=new URLSearchParams(location.search).has('lines'),linesDemo=new URLSearchParams(location.search).has('linesDemo');
+const demoTrees=()=>new URLSearchParams(location.search).get('linesDemo')==='2'?2:1;
 
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => crypto.randomUUID();
@@ -110,7 +111,7 @@ const app = document.querySelector('#app');
 const hosted = document.querySelector('meta[name=udon-mode][content=hosted]') ?
   await (await import('./hosted.js')).connectHosted(app) : null;
 if(hosted)workspace={...hosted.workspace,view:'home'};
-else if(linesDemo)workspace={...migrateWorkspace(createLinesDemo()),view:'customer'};
+else if(linesDemo)workspace={...migrateWorkspace(createLinesDemo(demoTrees())),view:'customer'};
 else {
   try { workspace = restoreWorkspace(localStorage) || migrateWorkspace(createSeed()); }
   catch (error) { workspace = migrateWorkspace(createSeed()); loadError = t('本机数据读取失败：{error} 原存储未覆盖，请先导出当前演示或导入有效备份。',{error:error.message}); }
@@ -214,7 +215,10 @@ function applyLineScheme(scheme){
   edgeLayer.dataset.lines=scheme.key;
 }
 applyLineScheme(lineScheme);
-if(linesPanel||linesDemo)mountLineSchemePanel(viewport,lineScheme,scheme=>{applyLineScheme(scheme);render(true,false,false);});
+if(linesPanel||linesDemo)mountLineSchemePanel(viewport,lineScheme,scheme=>{applyLineScheme(scheme);render(true,false,false);},linesDemo?{trees:demoTrees(),onTrees:trees=>{
+  workspace={...migrateWorkspace(createLinesDemo(trees)),view:'customer'};loadCustomer();history=[];drag=null;
+  selected='ld-a';selectedIds=new Set(['ld-a']);render();fit();
+}}:null);
 const dropMarker=$('#drop-marker'),dropMessage=$('#drop-message');
 viewport.tabIndex=0;
 viewport.setAttribute('role','region');

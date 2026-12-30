@@ -242,7 +242,8 @@ export function placeRelationshipChips(routes, boxes, sizes, { gap = 3, chipGap 
   return result;
 }
 // In-memory demo: four parallel siblings A–D, stacked relationships and multi-level cross links.
-export function createLinesDemo() {
+// trees=2 adds a second, independent root with cross-tree links (same level, different levels, shared trunk).
+export function createLinesDemo(trees = 1) {
   const spec = [
     ['root', 'customer', '示例客户 · 连线 Smoke', null],
     ['a', 'business', 'A 销售业务', 'root'], ['b', 'business', 'B 售后服务', 'root'], ['c', 'business', 'C 运营中心', 'root'], ['d', 'business', 'D 财务管理', 'root'],
@@ -250,22 +251,32 @@ export function createLinesDemo() {
     ['b1', 'service', 'B1 工单受理', 'b'], ['b2', 'service', 'B2 现场培训', 'b'],
     ['b2a', 'issue', 'B2a 培训排期冲突', 'b2'], ['b2b', 'solution', 'B2b 线上课程', 'b2'],
     ['c1', 'person', 'C1 张敏', 'c'], ['c2', 'person', 'C2 李航', 'c'],
-    ['d1', 'service', 'D1 预算审批', 'd'], ['d2', 'issue', 'D2 回款延迟', 'd']
+    ['d1', 'service', 'D1 预算审批', 'd'], ['d2', 'issue', 'D2 回款延迟', 'd'],
+    ...(trees > 1 ? [
+      ['t2', 'organization', '平台部 · 第二棵树', null],
+      ['e', 'business', 'E 数据平台', 't2'], ['f', 'business', 'F 支付网关', 't2'],
+      ['e1', 'service', 'E1 指标仓库', 'e'], ['e2', 'service', 'E2 实时计算', 'e'],
+      ['f1', 'service', 'F1 对账服务', 'f'], ['f1a', 'issue', 'F1a 对账差异', 'f1']
+    ] : [])
   ];
   const nodes = spec.map(([id, type, title], i) => ({ id: `ld-${id}`, type, title, subtitle: '', width: WIDTH, leftColor: '', highlighted: false, highlightColor: DEFAULT_HIGHLIGHT_COLOR, isProject: false, workPackages: [], order: i, status: '进行中', detail: '', owner: '', x: 0, y: 0, collapsed: false }));
   const edges = spec.filter(item => item[3]).map(([id, , , parent], i) => ({ id: `ldc-${id}`, source: `ld-${parent}`, target: `ld-${id}`, type: 'contains', order: i }));
   const cross = [
     ['a', 'd', 'depends'], ['a', 'd2', 'impacts'], ['a', 'c', 'supports'], ['b', 'd', 'relates'], ['a', 'b', 'covers'],
     ['a1', 'd1', 'impacts'], ['a2', 'b2b', 'supports'], ['b2a', 'c', 'resolves'], ['c1', 'a1', 'owns'], ['c2', 'd2', 'owns'],
-    ['b1', 'd2', 'depends'], ['b2b', 'b2a', 'resolves']
+    ['b1', 'd2', 'depends'], ['b2b', 'b2a', 'resolves'],
+    ...(trees > 1 ? [
+      ['a', 'e', 'supports'], ['b', 'f', 'depends'], ['d', 'f', 'relates'],
+      ['c', 'e1', 'owns'], ['e2', 'b1', 'impacts'], ['f1a', 'd2', 'resolves']
+    ] : [])
   ];
   cross.forEach(([s, t, type], i) => edges.push({ id: `ldx-${i}`, source: `ld-${s}`, target: `ld-${t}`, type, order: 100 + i }));
   return { version: 1, nodes, edges };
 }
 
 // Floating switcher for the smoke demo: swaps schemes in place and mirrors them to the URL.
-export function mountLineSchemePanel(host, initial, onChange) {
-  let current = initial, collapsed = false;
+export function mountLineSchemePanel(host, initial, onChange, demo = null) {
+  let current = initial, collapsed = false, trees = demo?.trees ?? 1;
   const panel = document.createElement('aside');
   panel.className = 'line-panel';
   panel.setAttribute('aria-label', '连线方案');
@@ -273,7 +284,8 @@ export function mountLineSchemePanel(host, initial, onChange) {
     ['base', '基础', { off: '原版', on: '新版' }],
     ['color', '颜色', Object.fromEntries(Object.entries(LINE_COLORS).map(([key, c]) => [key, c.name]))],
     ['weight', '线宽', Object.fromEntries(Object.entries(LINE_WEIGHTS).map(([key, w]) => [key, w.name]))],
-    ['select', '选中', { focus: '聚焦' }]
+    ['select', '选中', { focus: '聚焦' }],
+    ...(demo ? [['trees', '示例', { 1: '单树', 2: '双树' }]] : [])
   ];
   const last = { ...LINE_DEFAULT, ...(initial || {}) };
   const paint = () => {
@@ -281,10 +293,10 @@ export function mountLineSchemePanel(host, initial, onChange) {
     panel.querySelector('.line-panel-toggle').textContent = collapsed ? '连线方案 ▸' : '连线方案 ▾';
     for (const button of panel.querySelectorAll('[data-group]')) {
       const { group, value } = button.dataset;
-      const on = group === 'base' ? (value === 'on') === !!current : !!current && current[group] === value;
+      const on = group === 'trees' ? +value === trees : group === 'base' ? (value === 'on') === !!current : !!current && current[group] === value;
       button.classList.toggle('on', on);
       button.setAttribute('aria-pressed', on);
-      if (group !== 'base') button.disabled = !current;
+      if (group !== 'base' && group !== 'trees') button.disabled = !current;
     }
   };
   panel.innerHTML = `<button type="button" class="line-panel-toggle"></button><div class="line-panel-body">${groups.map(([group, label, options]) =>
@@ -297,6 +309,15 @@ export function mountLineSchemePanel(host, initial, onChange) {
     const button = event.target.closest('[data-group]');
     if (!button || button.disabled) return;
     const { group, value } = button.dataset;
+    if (group === 'trees') {
+      trees = +value;
+      const params = new URLSearchParams(location.search);
+      params.set('linesDemo', value);
+      history.replaceState(history.state, '', `${location.pathname}?${params}${location.hash}`);
+      demo.onTrees(trees);
+      paint();
+      return;
+    }
     if (group === 'base') current = value === 'on' ? { ...last } : null;
     else current = { ...current, [group]: value };
     if (current) { Object.assign(last, current); current.key = `${current.color}-${current.weight}-${current.select}`; }
