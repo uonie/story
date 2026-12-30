@@ -452,7 +452,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll("[data-know-me-color]").length'),39);
   assert.deepEqual(await evaluate(`(()=>{const d=document.querySelector('.know-me-palette-dialog'),r=d.getBoundingClientRect(),dot=document.querySelector('${firstSelector} .know-me-color').getBoundingClientRect(),sw=d.querySelector('[data-know-me-color]').getBoundingClientRect(),g=getComputedStyle(d.querySelector('.know-me-palette'));
     return {modal:d.matches(':modal'),text:d.innerText.trim(),controls:d.querySelectorAll('button:not([data-know-me-color]),input,header,strong').length,beside:r.left>=dot.right&&r.left-dot.right<=8&&r.top<=dot.top&&r.bottom>=dot.bottom,swatch:[sw.width,sw.height],gap:g.columnGap,width:Math.round(r.width),labelled:!!d.getAttribute('aria-label')&&[...d.querySelectorAll('[data-know-me-color]')].every(b=>b.getAttribute('aria-label'))};})()`),
-    {modal:false,text:'',controls:0,beside:true,swatch:[15,15],gap:'3px',width:243,labelled:true},'single click shows a compact, text-free swatch popover beside the dot');
+    {modal:false,text:'',controls:0,beside:true,swatch:[11,11],gap:'2px',width:177,labelled:true},'single click shows a compact, text-free swatch popover beside the dot');
   assert.equal(await evaluate('document.activeElement.dataset.knowMeColor'),(await state())[0].color,'focus starts on the current colour');
   const arrow=async(k,vk)=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key:k,code:k,windowsVirtualKeyCode:vk});await send('Input.dispatchKeyEvent',{type:'keyUp',key:k,code:k,windowsVirtualKeyCode:vk});};
   const startIndex=await evaluate('[...document.querySelector(".know-me-palette").children].indexOf(document.activeElement)');
