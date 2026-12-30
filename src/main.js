@@ -19,7 +19,7 @@ import { adaptSharedCustomer } from './shared-adapter.js';
 import { appFullscreen, FULLSCREEN_ICON } from './fullscreen.js';
 import { homeNotice } from './home-notice.js';
 import { MIN_ZOOM, MAX_ZOOM, RAIL_KEY, pinchCamera, railCollapsed } from './touch-gestures.js';
-import { parseLineScheme, lineSchemeStyle, routeRearRelationships, placeRelationshipChips, createLinesDemo, mountLineSchemePanel } from './line-smoke.js';
+import { LINE_WEIGHTS, bundleRelationshipPaths, parseLineScheme, lineSchemeStyle, routeRearRelationships, placeRelationshipChips, createLinesDemo, mountLineSchemePanel } from './line-smoke.js';
 let lineScheme=parseLineScheme(location.search);const linesPanel=new URLSearchParams(location.search).has('lines'),linesDemo=new URLSearchParams(location.search).has('linesDemo');
 
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1704,17 +1704,21 @@ function drawSmokeEdges(nodes,edges,byId) {
   const routes=routeRearRelationships(boxes,dashed,{labels:chipSizes});
   const chips=placeRelationshipChips(routes,boxes,chipSizes),labels=[],activeLabels=[];
   // Layering: idle relationship lines (and their halos) under all hierarchy lines; selected lines on top.
-  const layers={cross:[],contains:[],active:[]},layerEdges={cross:[],contains:[],active:[]};
+  const layers={cross:[],contains:[],active:[]},layerEdges={cross:[],contains:[],active:[]},drawn=[];
   edges.forEach(e=>{
     const a=byId.get(e.source),b=byId.get(e.target),active=selectedIds.has(e.source)||selectedIds.has(e.target);
     layerEdges[active?'active':e.type==='contains'?'contains':'cross'].push(e);
     if(e.type==='contains')return (active?layers.active:layers.contains).push(`<g class="edge ${active?'edge-active':''}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><path d="${containmentPath(a,b,sizes)}"/></g>`);
     const meaning=t(RELATIONS[e.type]),radius=Math.min(sizes[a.id]?.cornerRadius??8,sizes[b.id]?.cornerRadius??8,8);
     const route=routes.get(e.id),d=roundedRelationshipPath(route,radius,boxes),chip=chips.get(e.id),halo=roundedRelationshipPath(trimSharedPorts(route),radius,boxes);
+    drawn.push(d);
     if(chip)(active?activeLabels:labels).push(`<g data-edge-label="${esc(e.id)}" data-chip-for="${esc(e.source)} ${esc(e.target)}" class="edge-chip${active?' edge-label-active':''}" transform="translate(${chip.x} ${chip.y})"><rect x="${-chip.w/2}" y="${-chip.h/2}" width="${chip.w}" height="${chip.h}" rx="4"/><text class="edge-label" text-anchor="middle" dominant-baseline="central">${esc(meaning)}</text></g>`);
     (active?layers.active:layers.cross).push(`<g class="edge cross ${active?'edge-active':''}" data-edge="${esc(e.id)}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><title>${esc(meaning)}${getLocale()==='zh'?'：':': '}${esc(a.title)} → ${esc(b.title)}</title><path class="edge-halo" d="${halo}"/><path d="${d}"/></g>`);
   });
-  const lines=[...layers.cross,...layers.contains,...layers.active].join('');
+  // Idle dashes come from one shared bundle: overlapping runs are drawn once, phase-locked to the canvas.
+  const period=LINE_WEIGHTS[lineScheme.weight].dash.split(' ').reduce((sum,n)=>sum+Number(n),0);
+  const bundle=bundleRelationshipPaths(drawn,period).map(({d,offset})=>`<path d="${d}" style="stroke-dashoffset:${offset}"/>`).join('');
+  const lines=[`<g class="edge-bundle">${bundle}</g>`,...layers.cross,...layers.contains,...layers.active].join('');
   return {lines,labels,activeLabels,order:[...layerEdges.cross,...layerEdges.contains,...layerEdges.active]};
 }
 function drawEdges({nodes,edges}=visibleGraph(displayGraph),byId=new Map(nodes.map(n=>[n.id,n]))) {
@@ -1782,8 +1786,9 @@ function drawEdges({nodes,edges}=visibleGraph(displayGraph),byId=new Map(nodes.m
 function indexEdgeViews(edges) {
   const labelById=new Map([...edgeLayer.querySelectorAll('[data-edge-label]')].map(el=>[el.dataset.edgeLabel,el]));
   solidEdgesByNode=new Map();
+  const groups=[...edgeLayer.children].filter(el=>el.classList.contains('edge'));
   edgeViews=edges.map((edge,index)=>{
-    const group=edgeLayer.children[index];
+    const group=groups[index];
     const view={edge,group,path:group.lastElementChild,label:labelById.get(edge.id)};
     if(edge.type==='contains')for(const id of [edge.source,edge.target]){
       if(!solidEdgesByNode.has(id))solidEdgesByNode.set(id,[]);
@@ -2605,7 +2610,7 @@ async function startInline(id,field,{newNode=false}={}) {
   if(shareMode)return false;
   if(inlineEdit)return;
   selected=id;selectedIds=new Set([id]);creating=false;inspectorHidden=true;
-  $('#nodes').querySelectorAll('.node').forEach(el=>el.classList.toggle('selected',el.dataset.id===id));
+  paintStorySelection();
   const context=packageContext(id),node=context?displayGraph.nodes.find(n=>n.id===id):data.nodes.find(n=>n.id===id),card=[...$('#nodes').querySelectorAll('.node')].find(el=>el.dataset.id===id);
   if(!node||!card)return;
   const original={title:newNode?'':node.title,subtitle:node.subtitle||''},editor=document.createElement('div');
@@ -2941,7 +2946,10 @@ for(const type of ['pointerup','pointercancel'])window.addEventListener(type,eve
 // iOS Safari would otherwise zoom the whole page instead of the canvas.
 for(const type of ['gesturestart','gesturechange','gestureend'])viewport.addEventListener(type,event=>event.preventDefault(),{passive:false});
 viewport.addEventListener('pointerdown',event=>{
-  if(event.button!==0||drag)return;
+  if(event.button!==0)return;
+  // A mouse has one pointer, so a drag still pending here lost its pointerup (e.g. released outside the window).
+  if(drag&&event.pointerType==='mouse')finishDrag({type:'pointercancel',pointerId:drag.pointerId},true);
+  if(drag)return;
   const replayedSelection=pendingInlinePointer;pendingInlinePointer=false;
   skipPointerClick=false;
   const handle=event.target.closest('[data-resize]');
@@ -3134,6 +3142,7 @@ viewport.addEventListener('pointercancel',finishDrag);
 document.addEventListener('pointerup',event=>{
   if(drag?.pointerId===event.pointerId&&!viewport.contains(event.target))finishDrag(event,true);
 },true);
+window.addEventListener('blur',()=>{if(drag)finishDrag({type:'pointercancel',pointerId:drag.pointerId},true);});
 document.addEventListener('click',event=>{
   if(contentView!=='story'||event.composedPath().includes($('#project-focus-host')))return;
   if(!openProjectId||event.composedPath().includes($('#inspector'))||event.target.closest('.zoom-tools,#icon-toggle'))return;

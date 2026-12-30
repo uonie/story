@@ -1,30 +1,25 @@
 // Smoke prototype for Story relationship lines, enabled only with ?lines=.
 import { WIDTH, DEFAULT_HIGHLIGHT_COLOR } from './model.js';
 
+// Converged on the user's pick: 雾蓝灰 (slate), 细/常规 weights and the 聚焦 (focus) selection.
 export const LINE_COLORS = {
-  sage: { name: '鼠尾草绿', line: '#A3BCAD', accent: '#2F7A57', chip: '#EDF2EE', text: '#566B5F' },
-  slate: { name: '雾蓝灰', line: '#AAB9CE', accent: '#2563EB', chip: '#EDF1F6', text: '#56637A' },
-  stone: { name: '暖石灰', line: '#BDB5AA', accent: '#A0662A', chip: '#F2EFEB', text: '#6A6157' },
-  teal: { name: '湖青', line: '#98C4C1', accent: '#0E8481', chip: '#E9F3F2', text: '#4B6D6B' },
-  lilac: { name: '淡紫', line: '#BAB2D8', accent: '#6A57CF', chip: '#F0EEF8', text: '#615B82' }
+  slate: { name: '雾蓝灰', line: '#AAB9CE', accent: '#2563EB', chip: '#EDF1F6', text: '#56637A' }
 };
 export const LINE_WEIGHTS = {
-  fine: { name: '细', solid: 1, dashed: 1, dash: '3 3', active: 1.75, activeDash: '5 3' },
-  regular: { name: '常规', solid: 1.5, dashed: 1.5, dash: '4 4', active: 2.4, activeDash: '6 4' },
-  bold: { name: '粗', solid: 2, dashed: 2, dash: '5 4', active: 3, activeDash: '7 5' }
+  fine: { name: '细', solid: 1, dashed: 1, dash: '3 3', active: 1.9, activeDash: '5 3' },
+  regular: { name: '常规', solid: 1.5, dashed: 1.5, dash: '4 4', active: 2.6, activeDash: '6 4' }
 };
 export const LINE_SELECTS = {
-  accent: '强调：关联线变主色加粗，标签变色',
-  focus: '聚焦：强调 + 其余连线和标签淡出',
-  glow: '光晕：强调 + 浅色光带衬底'
+  focus: '聚焦：关联线变主色加粗，其余连线和标签淡出'
 };
+export const LINE_DEFAULT = { color: 'slate', weight: 'regular', select: 'focus' };
 
 export function parseLineScheme(search) {
   const raw = new URLSearchParams(search).get('lines');
   if (raw === null || raw === '0' || raw === 'off') return null;
   const parts = raw.split(/[-_,.]/).filter(Boolean);
   const pick = (table, fallback) => parts.find(part => part in table) || fallback;
-  const color = pick(LINE_COLORS, 'sage'), weight = pick(LINE_WEIGHTS, 'regular'), select = pick(LINE_SELECTS, 'focus');
+  const color = pick(LINE_COLORS, LINE_DEFAULT.color), weight = pick(LINE_WEIGHTS, LINE_DEFAULT.weight), select = pick(LINE_SELECTS, LINE_DEFAULT.select);
   return { color, weight, select, key: `${color}-${weight}-${select}` };
 }
 
@@ -36,26 +31,27 @@ export function lineSchemeStyle({ color, weight }) {
 const overlapRange = (a1, a2, b1, b2, gap = 0) => Math.min(a1, a2) < Math.max(b1, b2) + gap && Math.max(a1, a2) + gap > Math.min(b1, b2);
 
 // Routes every relationship from the right ("back") side of its cards through vertical lanes
-// behind intervening siblings. Each lane is reserved so later routes run beside, not on top of it.
+// behind intervening siblings. Lanes are shared like a bus: a route that would run within one lane of
+// an existing one joins it exactly, so common stretches become one trunk that branches off per target.
 export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6, labels = new Map() } = {}) {
   const byId = new Map(boxes.map(box => [box.id, { ...box, r: box.x + box.width, b: box.y + box.height }]));
   const center = id => byId.get(id).y + byId.get(id).height / 2;
   const vertical = [], horizontal = [], all = [...byId.values()];
   const blocksV = (x, y1, y2) => {
     for (const box of all) if (x > box.x - clearance && x < box.r + clearance && overlapRange(y1, y2, box.y, box.b, clearance)) return box.r + clearance;
-    for (const seg of vertical) if (Math.abs(seg.x - x) < lane && overlapRange(y1, y2, seg.y1, seg.y2, lane)) return seg.x + lane;
+    for (const seg of vertical) if (seg.x !== x && Math.abs(seg.x - x) < lane && overlapRange(y1, y2, seg.y1, seg.y2, lane)) return seg.x > x ? seg.x : seg.x + lane;
     return null;
   };
   const blocksH = (y, x1, x2, skip = null) => {
     const lo = Math.min(x1, x2), hi = Math.max(x1, x2);
     for (const box of all) if (box !== skip && y > box.y - clearance && y < box.b + clearance && lo < box.r + clearance - 0.5 && hi > box.x - clearance) return true;
-    for (const seg of horizontal) if ((!skip || seg.box !== skip) && Math.abs(seg.y - y) < Math.min(lane, 2.5) && overlapRange(lo, hi, seg.x1, seg.x2)) return true;
+    for (const seg of horizontal) if ((!skip || seg.box !== skip) && seg.y !== y && Math.abs(seg.y - y) < Math.min(lane, 2.5) && overlapRange(lo, hi, seg.x1, seg.x2)) return true;
     return false;
   };
   const freeLane = (x, y1, y2, stub) => {
     for (let i = 0; i < 400; i++) {
       const next = blocksV(x, y1, y2);
-      if (next !== null) { x = Math.max(next, x + 1); continue; }
+      if (next !== null) { x = next > x ? next : x + 1; continue; }
       if (stub && blocksH(stub.y, stub.x + 0.5, x, stub.box)) { x += lane; continue; }
       return x;
     }
@@ -117,6 +113,52 @@ function simplify(points) {
   return result;
 }
 
+// Merges rounded route paths (M/L/A commands) into one bundle: collinear straight runs are unioned and
+// identical corner arcs deduplicated, so shared stretches are stroked once. Each run is drawn in the
+// increasing-coordinate direction with a dash offset taken from its absolute start, keeping the dash
+// phase locked to the canvas wherever runs meet.
+export function bundleRelationshipPaths(ds, period = 8) {
+  const runs = new Map(), arcs = new Map(), round = n => Math.round(n * 100) / 100;
+  for (const d of ds) {
+    const tokens = d.match(/[MLA]|-?\d*\.?\d+(?:e-?\d+)?/g) || [];
+    let cur = null;
+    for (let i = 0; i < tokens.length;) {
+      const cmd = tokens[i++];
+      if (cmd === 'M') { cur = { x: +tokens[i++], y: +tokens[i++] }; continue; }
+      if (cmd === 'L') {
+        const p = { x: +tokens[i++], y: +tokens[i++] };
+        const vertical = Math.abs(p.x - cur.x) < 0.01, key = vertical ? `v${round(p.x)}` : `h${round(p.y)}`;
+        if (vertical || Math.abs(p.y - cur.y) < 0.01) {
+          const a = vertical ? cur.y : cur.x, b = vertical ? p.y : p.x;
+          if (Math.abs(a - b) > 0.01) { if (!runs.has(key)) runs.set(key, []); runs.get(key).push([Math.min(a, b), Math.max(a, b)]); }
+        } else arcs.set(`L${cur.x},${cur.y},${p.x},${p.y}`, `M${cur.x} ${cur.y} L${p.x} ${p.y}`);
+        cur = p; continue;
+      }
+      if (cmd === 'A') {
+        const r = +tokens[i]; i += 4;
+        let sweep = +tokens[i++], from = cur, to = { x: +tokens[i++], y: +tokens[i++] };
+        cur = to;
+        if (from.x > to.x || (from.x === to.x && from.y > to.y)) { [from, to] = [to, from]; sweep = 1 - sweep; }
+        arcs.set(`A${round(from.x)},${round(from.y)},${round(to.x)},${round(to.y)},${sweep}`, `M${from.x} ${from.y} A${r} ${r} 0 0 ${sweep} ${to.x} ${to.y}`);
+      }
+    }
+  }
+  const phase = n => round(((n % period) + period) % period);
+  const result = [];
+  for (const [key, list] of runs) {
+    const at = Number(key.slice(1)), vertical = key[0] === 'v';
+    list.sort((p, q) => p[0] - q[0]);
+    const merged = [];
+    for (const [lo, hi] of list) {
+      const last = merged.at(-1);
+      if (last && lo <= last[1] + 0.01) last[1] = Math.max(last[1], hi); else merged.push([lo, hi]);
+    }
+    for (const [lo, hi] of merged) result.push({ d: vertical ? `M${at} ${lo} L${at} ${hi}` : `M${lo} ${at} L${hi} ${at}`, offset: phase(lo) });
+  }
+  for (const d of arcs.values()) result.push({ d, offset: 0 });
+  return result;
+}
+
 // Centre points along the straight parts of a route (corners excluded so a chip stays on the drawn curve).
 function routeSpots(points, { corner = 9, step = 2 } = {}) {
   const spots = [];
@@ -159,7 +201,7 @@ export function placeRelationshipChips(routes, boxes, sizes, { gap = 3, corner =
       const blocked = boxes.filter(box => hits(r, box, gap)).length;
       const crowd = placed.filter(other => hits(r, asBox(other), gap)).length;
       const crossing = segments.filter(s => s.id !== id && covers(r, s)).length;
-      const score = (blocked + crowd) * 10000 + crossing * 40 + (r.vertical ? 0 : 25) + r.along / 4;
+      const score = (blocked + crowd) * 10000 + crossing * 60 + (r.vertical ? 0 : 25) + r.along / 4;
       if (!best || score < best.score) best = { ...r, score, conflicts: blocked + crowd };
     }
     placed.push(best);
@@ -199,9 +241,9 @@ export function mountLineSchemePanel(host, initial, onChange) {
     ['base', '基础', { off: '原版', on: '新版' }],
     ['color', '颜色', Object.fromEntries(Object.entries(LINE_COLORS).map(([key, c]) => [key, c.name]))],
     ['weight', '线宽', Object.fromEntries(Object.entries(LINE_WEIGHTS).map(([key, w]) => [key, w.name]))],
-    ['select', '选中', { accent: '强调', focus: '聚焦', glow: '光晕' }]
+    ['select', '选中', { focus: '聚焦' }]
   ];
-  const last = { color: 'sage', weight: 'regular', select: 'focus', ...(initial || {}) };
+  const last = { ...LINE_DEFAULT, ...(initial || {}) };
   const paint = () => {
     panel.classList.toggle('collapsed', collapsed);
     panel.querySelector('.line-panel-toggle').textContent = collapsed ? '连线方案 ▸' : '连线方案 ▾';

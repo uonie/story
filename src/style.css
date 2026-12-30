@@ -494,10 +494,10 @@ body.share-readonly #add,body.share-readonly #undo,body.share-readonly #redo,bod
 #edges.lines-smoke .edge-chip.edge-label-active .edge-label{fill:#fff}
 #edges.lines-smoke.ls-focus.has-active .edge:not(.edge-active){opacity:.28}
 #edges.lines-smoke.ls-focus.has-active .edge-chip:not(.edge-label-active){opacity:.35}
-#edges.lines-smoke.ls-accent .edge-chip.edge-label-active rect{fill:var(--lchip)}
-#edges.lines-smoke.ls-accent .edge-chip.edge-label-active .edge-label{fill:var(--la);font-weight:600}
-#edges.lines-smoke.ls-glow .edge-active path.edge-halo{stroke:var(--la)!important;opacity:.16!important;stroke-width:calc(var(--lw-active) + 6px)!important;stroke-linecap:round}
-#edges.lines-smoke.ls-glow .edge.edge-active:not(.cross) path{filter:drop-shadow(0 0 2px color-mix(in srgb,var(--la) 45%,transparent))}
+#edges.lines-smoke .edge-bundle path{fill:none;stroke:var(--ln);stroke-width:var(--lw-dashed);stroke-dasharray:var(--ldash);stroke-linecap:butt;pointer-events:none}
+#edges.lines-smoke .edge.cross:not(.edge-active):not(:hover) path:not(.edge-halo){stroke:transparent}
+#edges.lines-smoke .edge.cross:not(.edge-active):not(:hover) path.edge-halo{display:none}
+#edges.lines-smoke.ls-focus.has-active .edge-bundle{opacity:.28}
 
 .line-panel{position:absolute;left:12px;top:12px;z-index:30;display:flex;flex-direction:column;gap:6px;padding:6px 8px;background:#fffffff2;border-radius:8px;box-shadow:0 2px 10px #0f172a1a,0 0 0 1px #e2e8f0;font-size:11px;color:#475569;user-select:none}
 .line-panel-toggle{all:unset;cursor:pointer;font-weight:600;color:#334155;font-size:11px}

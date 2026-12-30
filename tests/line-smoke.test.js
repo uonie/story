@@ -1,16 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLineScheme, routeRearRelationships, placeRelationshipChips } from '../src/line-smoke.js';
+import { bundleRelationshipPaths, parseLineScheme, routeRearRelationships, placeRelationshipChips } from '../src/line-smoke.js';
 
 const boxes = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, x: 336, y: 90 + i * 96, width: 224, height: 32 }));
 
 test('parseLineScheme falls back to defaults and ignores unknown parts', () => {
   assert.equal(parseLineScheme(''), null);
-  assert.deepEqual(parseLineScheme('?lines=1'), { color: 'sage', weight: 'regular', select: 'focus', key: 'sage-regular-focus' });
-  assert.deepEqual(parseLineScheme('?lines=slate-bold-glow'), { color: 'slate', weight: 'bold', select: 'glow', key: 'slate-bold-glow' });
+  assert.deepEqual(parseLineScheme('?lines=1'), { color: 'slate', weight: 'regular', select: 'focus', key: 'slate-regular-focus' });
+  assert.deepEqual(parseLineScheme('?lines=sage-bold-glow'), { color: 'slate', weight: 'regular', select: 'focus', key: 'slate-regular-focus' }, 'retired options fall back');
+  assert.equal(parseLineScheme('?lines=slate-fine-focus').key, 'slate-fine-focus');
 });
 
-test('rear routes leave from the right side and nest stacked spans on separate lanes', () => {
+test('rear routes leave from the right side and share one trunk lane for stacked spans', () => {
   const routes = routeRearRelationships(boxes, [
     { id: 'ad', source: 'a', target: 'd' }, { id: 'ac', source: 'a', target: 'c' }, { id: 'ab', source: 'a', target: 'b' }
   ]);
@@ -20,7 +21,7 @@ test('rear routes leave from the right side and nest stacked spans on separate l
     assert.equal(points.at(-1).x, 560);
     assert.ok(points.every(point => point.x >= 560), 'never crosses in front of the cards');
   }
-  assert.ok(lane('ab') < lane('ac') && lane('ac') < lane('ad'), 'longer spans run further behind');
+  assert.ok(lane('ab') === lane('ac') && lane('ac') === lane('ad'), 'stacked spans ride one shared trunk');
 });
 
 test('all routes touching a card share its right-middle port', () => {
@@ -32,7 +33,7 @@ test('all routes touching a card share its right-middle port', () => {
   assert.deepEqual(routes.get('ac')[0], mid('a'));
   for (const id of ['ad', 'bd', 'cd']) assert.deepEqual(routes.get(id).at(-1), mid('d'));
   const lanes = ['ad', 'bd', 'cd'].map(id => routes.get(id).at(-2).x);
-  assert.equal(new Set(lanes).size, 3, 'lines fan out onto separate lanes after the shared port');
+  assert.equal(new Set(lanes).size, 1, 'lines into the same card merge into one trunk');
 });
 
 test('relationship chips avoid cards and each other', () => {
@@ -62,4 +63,10 @@ test('relationship chips sit on their own route with a gap between chips', () =>
   }
   const list = [...chips.values()];
   list.forEach((a, i) => list.slice(i + 1).forEach(b => assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 + 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2 + 2)));
+});
+
+test('bundled paths draw shared runs once with a canvas-locked dash phase', () => {
+  const runs = bundleRelationshipPaths(['M0 0 L0 10 L0 30', 'M0 5 L0 20', 'M3 0 L9 0'], 8);
+  assert.deepEqual(runs.map(r => r.d), ['M0 0 L0 30', 'M3 0 L9 0']);
+  assert.deepEqual(runs.map(r => r.offset), [0, 3]);
 });
