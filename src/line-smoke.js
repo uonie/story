@@ -107,7 +107,27 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6, 
       const points = [{ x: a.r, y: pa }, { x: xa, y: pa }, { x: xa, y: yc }, { x: xb, y: yc }, { x: xb, y: pb }, { x: b.r, y: pb }];
       consider(points, (xa - a.r) + (xb - b.r) + Math.abs(pa - yc) + Math.abs(yc - pb) + Math.abs(xa - xb) + 48 + (hosts(points) ? 0 : 5000));
     }
-    if (!best) { const x = Math.max(a.r, b.r) + standoff; consider([{ x: a.r, y: pa }, { x, y: pa }, { x, y: pb }, { x: b.r, y: pb }], 0); }
+    // Cards packed against both ports (a sibling in the next column at the same height) need two
+    // corridors: leave through the gap beside the source, cross on a rear trunk, enter beside the target.
+    if (!best || best.cost >= 5000) {
+      const near = y0 => [...corridors].sort((p, q) => Math.abs(p - y0) - Math.abs(q - y0)).slice(0, 16);
+      for (const ya of near(pa)) {
+        const xa = trunkLane(a.r, pa, ya, { x: a.r, y: pa, box: a });
+        if (xa === null) continue;
+        for (const yb of near(pb)) {
+          if (yb === ya) continue;
+          const xb = trunkLane(b.r, yb, pb, { x: b.r, y: pb, box: b });
+          if (xb === null) continue;
+          let xm = trunkLane(Math.max(xa, xb), ya, yb, null);
+          for (let k = 0; xm !== null && k < 40 && (blocksH(ya, xa, xm) || blocksH(yb, xb, xm)); k++) xm = freeLane(xm + lane, ya, yb, null);
+          if (xm === null || blocksH(ya, xa, xm) || blocksH(yb, xb, xm)) continue;
+          const cost = (xa - a.r) + (xb - b.r) + Math.abs(pa - ya) + Math.abs(ya - yb) + Math.abs(yb - pb) + Math.abs(xm - xa) + Math.abs(xm - xb) + 96;
+          if (best && cost + (best.cost >= 5000 ? 5000 : 0) >= best.cost) continue;
+          const points = [{ x: a.r, y: pa }, { x: xa, y: pa }, { x: xa, y: ya }, { x: xm, y: ya }, { x: xm, y: yb }, { x: xb, y: yb }, { x: xb, y: pb }, { x: b.r, y: pb }];
+          consider(points, cost + (hosts(points) ? 0 : 5000));
+        }
+      }
+    }    if (!best) { const x = Math.max(a.r, b.r) + standoff; consider([{ x: a.r, y: pa }, { x, y: pa }, { x, y: pb }, { x: b.r, y: pb }], 0); }
     const points = simplify(best.points);
     for (let i = 1; i < points.length; i++) {
       const p = points[i - 1], q = points[i];
@@ -244,27 +264,34 @@ export function placeRelationshipChips(routes, boxes, sizes, { gap = 3, chipGap 
 // In-memory demo: four parallel siblings A–D, stacked relationships and multi-level cross links.
 // trees=2 adds a second, independent root with cross-tree links (same level, different levels, shared trunk).
 export function createLinesDemo(trees = 1) {
+  // Deliberately uneven: 2-character names next to wrapping titles, widths 160–320px, 1–3 siblings
+  // and branches 2–4 levels deep, so column edges are ragged on both sides.
   const spec = [
-    ['root', 'customer', '示例客户 · 连线 Smoke', null],
-    ['a', 'business', 'A 销售业务', 'root'], ['b', 'business', 'B 售后服务', 'root'], ['c', 'business', 'C 运营中心', 'root'], ['d', 'business', 'D 财务管理', 'root'],
-    ['a1', 'service', 'A1 渠道分销', 'a'], ['a2', 'service', 'A2 大客户直销', 'a'],
-    ['b1', 'service', 'B1 工单受理', 'b'], ['b2', 'service', 'B2 现场培训', 'b'],
-    ['b2a', 'issue', 'B2a 培训排期冲突', 'b2'], ['b2b', 'solution', 'B2b 线上课程', 'b2'],
-    ['c1', 'person', 'C1 张敏', 'c'], ['c2', 'person', 'C2 李航', 'c'],
-    ['d1', 'service', 'D1 预算审批', 'd'], ['d2', 'issue', 'D2 回款延迟', 'd'],
+    ['root', 'customer', '示例客户', null, 180],
+    ['a', 'business', 'A 销售', 'root', 160],
+    ['b', 'business', 'B 售后服务与客户成功（续约、增购、流失预警）', 'root', 320],
+    ['c', 'business', 'C 运营', 'root', 180],
+    ['d', 'business', 'D 财务管理中心', 'root', 240],
+    ['a1', 'service', 'A1 渠道', 'a', 160], ['a2', 'service', 'A2 大客户直销与战略伙伴拓展', 'a', 280], ['a3', 'service', 'A3 电销', 'a', 170],
+    ['b1', 'service', 'B1 工单', 'b', 180], ['b2', 'service', 'B2 现场培训与上线陪跑', 'b', 250],
+    ['b2a', 'issue', 'B2a 培训排期冲突，首批客户上线延期两周', 'b2', 300], ['b2b', 'solution', 'B2b 网课', 'b2', 160],
+    ['c1', 'person', 'C1 张敏', 'c', 160], ['c2', 'person', 'C2 李航（运营负责人）', 'c', 220],
+    ['d1', 'service', 'D1 预算', 'd', 170], ['d2', 'issue', 'D2 回款延迟：华东区三家客户超 90 天未回款', 'd', 300],
+    ['d2a', 'solution', 'D2a 催收', 'd2', 160],
     ...(trees > 1 ? [
-      ['t2', 'organization', '平台部 · 第二棵树', null],
-      ['e', 'business', 'E 数据平台', 't2'], ['f', 'business', 'F 支付网关', 't2'],
-      ['e1', 'service', 'E1 指标仓库', 'e'], ['e2', 'service', 'E2 实时计算', 'e'],
-      ['f1', 'service', 'F1 对账服务', 'f'], ['f1a', 'issue', 'F1a 对账差异', 'f1']
+      ['t2', 'organization', '平台部', null, 170],
+      ['e', 'business', 'E 数据平台（指标、数仓与实时计算一体化）', 't2', 310], ['f', 'business', 'F 支付', 't2', 160],
+      ['e1', 'service', 'E1 指标仓库', 'e', 200], ['e2', 'service', 'E2 实时', 'e', 160],
+      ['f1', 'service', 'F1 对账服务与差错处理', 'f', 260], ['f2', 'service', 'F2 风控', 'f', 160],
+      ['f1a', 'issue', 'F1a 对账差异', 'f1', 200]
     ] : [])
   ];
-  const nodes = spec.map(([id, type, title], i) => ({ id: `ld-${id}`, type, title, subtitle: '', width: WIDTH, leftColor: '', highlighted: false, highlightColor: DEFAULT_HIGHLIGHT_COLOR, isProject: false, workPackages: [], order: i, status: '进行中', detail: '', owner: '', x: 0, y: 0, collapsed: false }));
+  const nodes = spec.map(([id, type, title, , width], i) => ({ id: `ld-${id}`, type, title, subtitle: '', width: width || WIDTH, leftColor: '', highlighted: false, highlightColor: DEFAULT_HIGHLIGHT_COLOR, isProject: false, workPackages: [], order: i, status: '进行中', detail: '', owner: '', x: 0, y: 0, collapsed: false }));
   const edges = spec.filter(item => item[3]).map(([id, , , parent], i) => ({ id: `ldc-${id}`, source: `ld-${parent}`, target: `ld-${id}`, type: 'contains', order: i }));
   const cross = [
     ['a', 'd', 'depends'], ['a', 'd2', 'impacts'], ['a', 'c', 'supports'], ['b', 'd', 'relates'], ['a', 'b', 'covers'],
     ['a1', 'd1', 'impacts'], ['a2', 'b2b', 'supports'], ['b2a', 'c', 'resolves'], ['c1', 'a1', 'owns'], ['c2', 'd2', 'owns'],
-    ['b1', 'd2', 'depends'], ['b2b', 'b2a', 'resolves'],
+    ['b1', 'd2', 'depends'], ['b2b', 'b2a', 'resolves'], ['a3', 'd2a', 'depends'],
     ...(trees > 1 ? [
       ['a', 'e', 'supports'], ['b', 'f', 'depends'], ['d', 'f', 'relates'],
       ['c', 'e1', 'owns'], ['e2', 'b1', 'impacts'], ['f1a', 'd2', 'resolves']

@@ -47,6 +47,22 @@ test('lines with different endpoints merge onto one trunk standing off the cards
   assert.ok(602 - trunks[0] >= 8, 'trunk stays clear of the child column');
 });
 
+test('routes between cards packed against next-column neighbours detour around every card', () => {
+  const boxes = [
+    { id: 'a', x: 0, y: 0, width: 100, height: 32 }, { id: 'a2', x: 142, y: 0, width: 100, height: 32 },
+    { id: 'mid', x: 0, y: 60, width: 260, height: 32 },
+    { id: 'd', x: 0, y: 120, width: 100, height: 32 }, { id: 'd2', x: 142, y: 120, width: 100, height: 32 }
+  ];
+  const points = routeRearRelationships(boxes, [{ id: 'x', source: 'a', target: 'd' }]).get('x');
+  assert.deepEqual([points[0], points.at(-1)], [{ x: 100, y: 16 }, { x: 100, y: 136 }]);
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i - 1], q = points[i];
+    for (const box of boxes) {
+      const crosses = Math.min(p.x, q.x) < box.x + box.width - 1 && Math.max(p.x, q.x) > box.x + 1 && Math.min(p.y, q.y) < box.y + box.height - 1 && Math.max(p.y, q.y) > box.y + 1;
+      assert.ok(!crosses, `segment ${i} crosses ${box.id}`);
+    }
+  }
+});
 test('relationship chips avoid cards and each other', () => {
   const routes = routeRearRelationships(boxes, [
     { id: 'ad', source: 'a', target: 'd' }, { id: 'ac', source: 'a', target: 'c' }, { id: 'ab', source: 'a', target: 'b' }
@@ -87,7 +103,7 @@ test('two-tree demo adds an independent root with labelled cross-tree relations'
   const roots = ws => ws.nodes.filter(n => !ws.edges.some(e => e.type === 'contains' && e.target === n.id)).map(n => n.id);
   assert.deepEqual(roots(one), ['ld-root']);
   assert.deepEqual(roots(two), ['ld-root', 'ld-t2']);
-  const second = new Set(['ld-t2', 'ld-e', 'ld-f', 'ld-e1', 'ld-e2', 'ld-f1', 'ld-f1a']);
+  const second = new Set(['ld-t2', 'ld-e', 'ld-f', 'ld-e1', 'ld-e2', 'ld-f1', 'ld-f1a', 'ld-f2']);
   const crossTree = two.edges.filter(e => e.type !== 'contains' && second.has(e.source) !== second.has(e.target));
   assert.equal(crossTree.length, 6);
   assert.equal(one.edges.some(e => second.has(e.target)), false);
