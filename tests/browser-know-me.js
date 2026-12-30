@@ -19,7 +19,7 @@ window.setFixtureLocale=setLocale;
 window.createFixture=()=>{window.module=createKnowMe({
  host:document.querySelector('#host'),getCards:()=>fixtureState.customers[fixtureState.active],
  getBackground:()=>fixtureBackground,onBackgroundChange:value=>{backgroundCalls++;if(rejectBackground)return false;fixtureBackground=value;localStorage.setItem('udon.know-me.private-background',JSON.stringify(value));return true;},
- onChange:(cards,meta)=>{saveCalls++;if(window.throwSave)throw new Error('fixture storage failure');if(rejectSave)return false;fixtureHistory.push(structuredClone(fixtureState.customers[fixtureState.active]));fixtureState.customers[fixtureState.active]=structuredClone(cards);localStorage.setItem(key,JSON.stringify(fixtureState));window.lastMeta=meta;return true;},
+ onChange:(cards,meta)=>{saveCalls++;if(window.throwSave)throw new Error('fixture storage failure');if(window.delaySave)return new Promise(resolve=>setTimeout(()=>{if(rejectSave)return resolve(false);fixtureHistory.push(structuredClone(fixtureState.customers[fixtureState.active]));fixtureState.customers[fixtureState.active]=structuredClone(cards);localStorage.setItem(key,JSON.stringify(fixtureState));resolve(true);},window.delaySave));if(rejectSave)return false;fixtureHistory.push(structuredClone(fixtureState.customers[fixtureState.active]));fixtureState.customers[fixtureState.active]=structuredClone(cards);localStorage.setItem(key,JSON.stringify(fixtureState));window.lastMeta=meta;return true;},
  onError:error=>failures.push(error.message),
  onConfirmDelete:async card=>{confirmCalls++;window.confirmedCard=card.id;if(window.deferConfirmation)return new Promise(resolve=>window.resolveConfirmation=resolve);return confirmResult;}
 });};
@@ -452,7 +452,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll("[data-know-me-color]").length'),39);
   assert.deepEqual(await evaluate(`(()=>{const d=document.querySelector('.know-me-palette-dialog'),r=d.getBoundingClientRect(),dot=document.querySelector('${firstSelector} .know-me-color').getBoundingClientRect(),sw=d.querySelector('[data-know-me-color]').getBoundingClientRect(),g=getComputedStyle(d.querySelector('.know-me-palette'));
     return {modal:d.matches(':modal'),text:d.innerText.trim(),controls:d.querySelectorAll('button:not([data-know-me-color]),input,header,strong').length,beside:r.left>=dot.right&&r.left-dot.right<=8&&r.top<=dot.top&&r.bottom>=dot.bottom,swatch:[sw.width,sw.height],gap:g.columnGap,width:Math.round(r.width),labelled:!!d.getAttribute('aria-label')&&[...d.querySelectorAll('[data-know-me-color]')].every(b=>b.getAttribute('aria-label'))};})()`),
-    {modal:false,text:'',controls:0,beside:true,swatch:[11,11],gap:'2px',width:177,labelled:true},'single click shows a compact, text-free swatch popover beside the dot');
+    {modal:false,text:'',controls:0,beside:true,swatch:[22,22],gap:'4px',width:352,labelled:true},'single click shows a compact, text-free swatch popover beside the dot');
   assert.equal(await evaluate('document.activeElement.dataset.knowMeColor'),(await state())[0].color,'focus starts on the current colour');
   const arrow=async(k,vk)=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key:k,code:k,windowsVirtualKeyCode:vk});await send('Input.dispatchKeyEvent',{type:'keyUp',key:k,code:k,windowsVirtualKeyCode:vk});};
   const startIndex=await evaluate('[...document.querySelector(".know-me-palette").children].indexOf(document.activeElement)');
@@ -474,6 +474,23 @@ try {
   assert.equal((await state())[0].color,'#F4364C');
   assert.deepEqual(await evaluate(`(()=>{const el=document.querySelector('${firstSelector} .know-me-color'),s=getComputedStyle(el),r=el.getBoundingClientRect();return[s.backgroundColor,s.backgroundImage,r.width,r.height,s.borderRadius,s.cursor];})()`),['rgb(244, 54, 76)','none',8,8,'50%','pointer'],'picked colour fills the solid round colour dot');
   assert.equal(await evaluate('document.querySelector(".know-me-palette-dialog").open'),false);
+  const pickSlowly=async(color,reject)=>{
+    await evaluate(`window.delaySave=400;window.rejectSave=${reject};`);
+    await mouseClick(`${firstSelector} [data-know-me-action="palette"]`);
+    await poll(()=>evaluate('document.querySelector(".know-me-palette-dialog").open'));
+    return evaluate(`(()=>{const calls=saveCalls,swatch=document.querySelector('[data-know-me-color="${color}"]'),t0=performance.now();swatch.click();
+      return{open:document.querySelector('.know-me-palette-dialog').open,dot:getComputedStyle(document.querySelector('${firstSelector} .know-me-color')).backgroundColor,ms:performance.now()-t0,saving:saveCalls===calls+1};})()`);
+  };
+  const slow=await pickSlowly('#0078D4',false);
+  assert.deepEqual({open:slow.open,dot:slow.dot,saving:slow.saving},{open:false,dot:'rgb(0, 120, 212)',saving:true},'picking a colour closes the popover and recolours before a slow save finishes');
+  assert.ok(slow.ms<50,`swatch click handled in ${slow.ms}ms`);
+  await poll(async()=>(await state())[0].color==='#0078D4');
+  const failed=await pickSlowly('#8DE971',true);
+  assert.deepEqual({open:failed.open,dot:failed.dot},{open:false,dot:'rgb(141, 233, 113)'},'a failing save still closes and recolours immediately');
+  await poll(()=>evaluate(`getComputedStyle(document.querySelector('${firstSelector} .know-me-color')).backgroundColor==='rgb(0, 120, 212)'`));
+  assert.equal((await state())[0].color,'#0078D4','a failed colour save rolls the dot back');
+  assert.ok(await evaluate('failures.length>0'),'a failed colour save is reported');
+  await evaluate('window.delaySave=0;window.rejectSave=false;');
   await click('[data-know-me-action="add"]'); await click('[data-know-me-action="add"]');
   cards=await state(); const second=cards[1].id,third=cards[2].id;
   const secondSelector=`[data-know-me-id="${second}"]`,thirdSelector=`[data-know-me-id="${third}"]`;

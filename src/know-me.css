@@ -36,7 +36,7 @@
 .know-me .know-me-delete{opacity:0;pointer-events:none}
 .know-me .know-me-delete:hover{background:#e4e4e4;border:0;color:#666}
 .know-me-card:hover .know-me-delete,.know-me-card:focus-within .know-me-delete{opacity:1;pointer-events:auto}
-.know-me .know-me-color{position:absolute;left:8px;top:11.5px;width:8px;height:8px;border:0 none #64748b;border-radius:50%;padding:0;z-index:1;cursor:pointer;outline:none;box-shadow:none;background:var(--know-me-color)}
+.know-me .know-me-color{position:absolute;left:8px;top:11.5px;width:8px;height:8px;border:0 none #64748b;border-radius:50%;padding:0;z-index:1;cursor:pointer;outline:none;box-shadow:none;background:var(--know-me-color);transition:none}
 .know-me .know-me-color:hover{border-color:#64748b;background:var(--know-me-color)}
 .know-me-color::after{content:"";position:absolute;inset:-4px}
 .know-me .know-me-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;border:0;border-radius:0 0 7px 0;background:transparent;padding:0;cursor:nwse-resize;touch-action:none}
@@ -45,11 +45,11 @@
 .know-me-card{transition:left .16s ease,top .16s ease}
 .know-me-manipulating .know-me-card:focus-within{transition:none}
 .know-me-manipulating,.know-me-manipulating *{user-select:none}
-.know-me-palette-dialog{position:fixed;inset:auto;left:0;top:0;z-index:40;width:max-content;max-width:calc(100vw - 16px);margin:0;padding:4px;border:1px solid #e2e8f0;border-radius:6px;background:white;box-shadow:0 4px 14px #0f172a1f;overflow:auto}
-.know-me-palette{display:grid;grid-template-columns:repeat(13,11px);gap:2px}
-.know-me .know-me-palette button{width:11px;height:11px;min-width:0;min-height:0;padding:0;border:1px solid #63725945;border-radius:2px;cursor:pointer}
-.know-me .know-me-palette button:hover{transform:scale(1.15)}
-.know-me-palette button[aria-pressed=true]{outline:1.5px solid #2563eb;outline-offset:1px}
+.know-me-palette-dialog{position:fixed;inset:auto;left:0;top:0;z-index:40;width:max-content;max-width:calc(100vw - 16px);margin:0;padding:8px;border:1px solid #e2e8f0;border-radius:8px;background:white;box-shadow:0 4px 14px #0f172a1f;overflow:auto}
+.know-me-palette{display:grid;grid-template-columns:repeat(13,22px);gap:4px}
+.know-me .know-me-palette button{width:22px;height:22px;min-width:0;min-height:0;padding:0;border:1px solid #63725945;border-radius:4px;cursor:pointer;transition:none}
+.know-me .know-me-palette button:hover{transform:scale(1.1)}
+.know-me-palette button[aria-pressed=true]{outline:2px solid #2563eb;outline-offset:1px}
 @media(any-hover:none){.know-me .know-me-delete{opacity:1;pointer-events:auto}.know-me-resize::after{opacity:.5}}
 @media(prefers-reduced-motion:reduce){.know-me-card,.know-me .know-me-delete,.know-me-resize::after{transition:none}}
 @media(max-width:760px){.know-me-scroll{padding:12px}.know-me-background-tools{right:10px;bottom:10px}}
