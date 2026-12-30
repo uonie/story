@@ -23,6 +23,18 @@ test('rear routes leave from the right side and nest stacked spans on separate l
   assert.ok(lane('ab') < lane('ac') && lane('ac') < lane('ad'), 'longer spans run further behind');
 });
 
+test('all routes touching a card share its right-middle port', () => {
+  const routes = routeRearRelationships(boxes, [
+    { id: 'ad', source: 'a', target: 'd' }, { id: 'ac', source: 'a', target: 'c' }, { id: 'bd', source: 'b', target: 'd' }, { id: 'cd', source: 'c', target: 'd' }
+  ]);
+  const mid = id => { const box = boxes.find(b => b.id === id); return { x: box.x + box.width, y: box.y + box.height / 2 }; };
+  assert.deepEqual(routes.get('ad')[0], mid('a'));
+  assert.deepEqual(routes.get('ac')[0], mid('a'));
+  for (const id of ['ad', 'bd', 'cd']) assert.deepEqual(routes.get(id).at(-1), mid('d'));
+  const lanes = ['ad', 'bd', 'cd'].map(id => routes.get(id).at(-2).x);
+  assert.equal(new Set(lanes).size, 3, 'lines fan out onto separate lanes after the shared port');
+});
+
 test('relationship chips avoid cards and each other', () => {
   const routes = routeRearRelationships(boxes, [
     { id: 'ad', source: 'a', target: 'd' }, { id: 'ac', source: 'a', target: 'c' }, { id: 'ab', source: 'a', target: 'b' }

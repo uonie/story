@@ -39,32 +39,7 @@ const overlapRange = (a1, a2, b1, b2, gap = 0) => Math.min(a1, a2) < Math.max(b1
 // behind intervening siblings. Each lane is reserved so later routes run beside, not on top of it.
 export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6 } = {}) {
   const byId = new Map(boxes.map(box => [box.id, { ...box, r: box.x + box.width, b: box.y + box.height }]));
-  const ends = new Map([...byId.keys()].map(id => [id, []])), ports = new Map();
   const center = id => byId.get(id).y + byId.get(id).height / 2;
-  for (const edge of edges) {
-    ends.get(edge.source).push({ edge, end: 'source', other: center(edge.target) });
-    ends.get(edge.target).push({ edge, end: 'target', other: center(edge.source) });
-  }
-  for (const [id, list] of ends) {
-    if (!list.length) continue;
-    const box = byId.get(id), mid = box.y + box.height / 2, slots = [];
-    // Keep the right-middle free for the containment curve to children.
-    if (box.height >= 64) {
-      for (let y = box.y + 12; y < mid - 8 && slots.length < list.length; y += 7) slots.push(y);
-      for (let y = mid + 9; y < box.b - 7 && slots.length < list.length; y += 7) slots.push(y);
-    }
-    if (slots.length < list.length) {
-      // Compact cards: keep the middle free for the hierarchy line and fan ports above/below it.
-      slots.length = 0;
-      for (let k = 0; slots.length < list.length && k < 8; k++) for (const s of [-1, 1]) {
-        const y = mid + s * (6 + k * 4);
-        if (y >= box.y + 3 && y <= box.b - 3 && slots.length < list.length) slots.push(y);
-      }
-      for (let i = 0; slots.length < list.length; i++) slots.push(box.y + 3 + i * 2);
-    }
-    slots.sort((a, b) => a - b);
-    list.sort((a, b) => ((a.other > mid) - (b.other > mid)) || b.other - a.other).forEach((item, i) => ports.set(`${item.edge.id}:${item.end}`, slots[i]));
-  }
   const vertical = [], horizontal = [], all = [...byId.values()];
   const blocksV = (x, y1, y2) => {
     for (const box of all) if (x > box.x - clearance && x < box.r + clearance && overlapRange(y1, y2, box.y, box.b, clearance)) return box.r + clearance;
@@ -74,7 +49,7 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6 }
   const blocksH = (y, x1, x2, skip = null) => {
     const lo = Math.min(x1, x2), hi = Math.max(x1, x2);
     for (const box of all) if (box !== skip && y > box.y - clearance && y < box.b + clearance && lo < box.r + clearance - 0.5 && hi > box.x - clearance) return true;
-    for (const seg of horizontal) if (Math.abs(seg.y - y) < Math.min(lane, 2.5) && overlapRange(lo, hi, seg.x1, seg.x2)) return true;
+    for (const seg of horizontal) if ((!skip || seg.box !== skip) && Math.abs(seg.y - y) < Math.min(lane, 2.5) && overlapRange(lo, hi, seg.x1, seg.x2)) return true;
     return false;
   };
   const freeLane = (x, y1, y2, stub) => {
@@ -93,7 +68,8 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6 }
   const routes = new Map();
   for (const edge of order) {
     const a = byId.get(edge.source), b = byId.get(edge.target);
-    const pa = ports.get(`${edge.id}:source`), pb = ports.get(`${edge.id}:target`);
+    // Every line uses one shared port per card: the right-middle point the hierarchy curve also leaves from.
+    const pa = center(edge.source), pb = center(edge.target);
     let best = null;
     const consider = (points, cost) => { if (!best || cost < best.cost) best = { points, cost }; };
     const xBracket = freeLane(Math.max(a.r, b.r) + clearance, pa, pb, null);
@@ -114,7 +90,7 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6 }
     for (let i = 1; i < points.length; i++) {
       const p = points[i - 1], q = points[i];
       if (p.x === q.x) vertical.push({ x: p.x, y1: Math.min(p.y, q.y), y2: Math.max(p.y, q.y) });
-      else horizontal.push({ y: p.y, x1: Math.min(p.x, q.x), x2: Math.max(p.x, q.x) });
+      else horizontal.push({ y: p.y, x1: Math.min(p.x, q.x), x2: Math.max(p.x, q.x), box: i === 1 ? a : i === points.length - 1 ? b : null });
     }
     routes.set(edge.id, points);
   }

@@ -1690,6 +1690,12 @@ function cameraChanged() {
 function updateGraphCount(visible=visibleGraph(displayGraph)) {
   setText($('#graph-count'),'{visible} / {total} 个节点 · {relations} 条关联{packages}{selected}',{visible:visible.nodes.filter(node=>!node.workPackage).length,total:data.nodes.length,relations:data.edges.length,packages:packageNodes.size?{key:' · {count} 个工作项',params:{count:packageNodes.size}}:'',selected:selectedIds.size>1?{key:' · 已选 {count} 个节点',params:{count:selectedIds.size}}:''});
 }
+// Shared port stubs skip the halo so it never knocks out the hierarchy line leaving the same point.
+function trimSharedPorts(points){
+  if(points.length<3)return points;
+  const toward=(p,q)=>({x:p.x+Math.sign(q.x-p.x)*Math.min(8,Math.abs(q.x-p.x)),y:p.y+Math.sign(q.y-p.y)*Math.min(8,Math.abs(q.y-p.y))});
+  return [toward(points[0],points[1]),...points.slice(1,-1),toward(points.at(-1),points.at(-2))];
+}
 function drawSmokeEdges(nodes,edges,byId) {
   const dashed=edges.filter(edge=>edge.type!=='contains');
   const boxes=nodes.map(({id})=>{const n=byId.get(id);return {id,x:n.x,y:n.y,width:sizes[id]?.width||n.width||WIDTH,height:sizes[id]?.height||150};});
@@ -1700,9 +1706,9 @@ function drawSmokeEdges(nodes,edges,byId) {
     const a=byId.get(e.source),b=byId.get(e.target),active=selectedIds.has(e.source)||selectedIds.has(e.target);
     if(e.type==='contains')return `<g class="edge ${active?'edge-active':''}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><path d="${containmentPath(a,b,sizes)}"/></g>`;
     const meaning=t(RELATIONS[e.type]),radius=Math.min(sizes[a.id]?.cornerRadius??8,sizes[b.id]?.cornerRadius??8,8);
-    const d=roundedRelationshipPath(routes.get(e.id),radius,boxes),chip=chips.get(e.id);
+    const route=routes.get(e.id),d=roundedRelationshipPath(route,radius,boxes),chip=chips.get(e.id),halo=roundedRelationshipPath(trimSharedPorts(route),radius,boxes);
     if(chip)(active?activeLabels:labels).push(`<g data-edge-label="${esc(e.id)}" data-chip-for="${esc(e.source)} ${esc(e.target)}" class="edge-chip${active?' edge-label-active':''}" transform="translate(${chip.x} ${chip.y})"><rect x="${-chip.w/2}" y="${-chip.h/2}" width="${chip.w}" height="${chip.h}" rx="4"/><text class="edge-label" text-anchor="middle" dominant-baseline="central">${esc(meaning)}</text></g>`);
-    return `<g class="edge cross ${active?'edge-active':''}" data-edge="${esc(e.id)}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><title>${esc(meaning)}${getLocale()==='zh'?'：':': '}${esc(a.title)} → ${esc(b.title)}</title><path class="edge-halo" d="${d}"/><path d="${d}"/></g>`;
+    return `<g class="edge cross ${active?'edge-active':''}" data-edge="${esc(e.id)}" data-source="${esc(e.source)}" data-target="${esc(e.target)}" data-type="${e.type}"><title>${esc(meaning)}${getLocale()==='zh'?'：':': '}${esc(a.title)} → ${esc(b.title)}</title><path class="edge-halo" d="${halo}"/><path d="${d}"/></g>`;
   }).join('');
   return {lines,labels,activeLabels};
 }
