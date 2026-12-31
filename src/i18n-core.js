@@ -45,6 +45,7 @@ export default {
   'home.summary.pages':{zh:'{count} 个 WIKI 页面',en:'WIKI pages: {count}'},
   'home.summary.archived':{zh:'归档 {count}',en:'Archived: {count}'},
   '个人工作台':'Personal workspace',
+  '详情 ↑':'Details ↑',
   '切换界面语言':'Switch interface language',
   '界面语言已切换。':'Interface language changed.',
   '语言切换失败：{error}':'Could not change interface language: {error}',

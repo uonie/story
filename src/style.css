@@ -501,3 +501,14 @@ body.share-readonly #add,body.share-readonly #undo,body.share-readonly #redo,bod
 #edges.has-active .edge-bundle{opacity:.45}
 #edges .edge-port{fill:var(--ln);stroke:var(--lbg);stroke-width:1px}
 #edges .edge-active .edge-port{fill:var(--la)}
+
+/* Mobile node details: opened on demand as a draggable bottom sheet. Desktop is unaffected. */
+#details-open{display:none}
+@media(max-width:480px){
+#inspector{position:fixed;left:0;right:0;top:auto;bottom:0;width:100%!important;height:var(--sheet-h,46dvh);max-height:92dvh;z-index:20;border:0;border-radius:14px 14px 0 0;box-shadow:0 -8px 30px #0f172a1f;padding:0 16px 16px;overflow:auto;overscroll-behavior:contain;transition:height .18s ease}
+#inspector:has(.details-handle:active){transition:none}
+.details-handle{position:sticky;top:0;z-index:2;display:grid;place-items:center;height:26px;margin:0 -16px 4px;background:white;cursor:grab;touch-action:none}
+.details-handle span{width:38px;height:4px;border-radius:3px;background:#cbd5e1}
+body.details-can-open #details-open{display:block;position:fixed;right:14px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:19;font-size:12px;font-weight:600;padding:10px 16px;border:1px solid #e2e8f0;border-radius:20px;background:#f1f5f9;color:#334155;box-shadow:0 6px 20px #0f172a24}
+body.details-can-open #details-open:active{background:#e2e8f0}
+}
