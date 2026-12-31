@@ -99,7 +99,10 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6, 
           consider(points, cost + (hosts(points) ? 0 : 5000));
         }
       }
-    }    if (!best) { const x = Math.max(a.r, b.r) + standoff; consider([{ x: a.r, y: pa }, { x, y: pa }, { x, y: pb }, { x: b.r, y: pb }], 0); }
+    }
+    // Every candidate above comes from local lane searches; anything that still crosses a card (or none
+    // found) falls back to a full obstacle-aware search, so a line never runs under a node.
+    if (!best || routeHitsBoxes(best.points, all, a, b)) best = { points: gridRoute(all, a, b, pa, pb, { clearance, standoff }) ?? best?.points ?? outerDetour(all, a, b, pa, pb) };
     const points = simplify(best.points);
     for (let i = 1; i < points.length; i++) {
       const p = points[i - 1], q = points[i];
@@ -115,13 +118,104 @@ export function routeRearRelationships(boxes, edges, { clearance = 8, lane = 6, 
   runs.forEach((p, i) => runs.forEach((q, j) => { if (j > i && Math.abs(p.x - q.x) <= snap / 2 && overlapRange(p.y1, p.y2, q.y1, q.y2, lane)) group[root(j)] = root(i); }));
   const target = new Map();
   runs.forEach((run, i) => target.set(root(i), Math.max(target.get(root(i)) ?? -Infinity, run.x)));
+  const owners = new Map([...routes].map(([id, points]) => [points, edges.find(e => e.id === id)]));
   runs.forEach((run, i) => {
     const x = target.get(root(i));
     if (x === run.x || !boxFree(x, run.y1, run.y2)) return;
+    const before = [run.points[run.i - 1], run.points[run.i]], edge = owners.get(run.points);
     run.points[run.i - 1] = { ...run.points[run.i - 1], x };
     run.points[run.i] = { ...run.points[run.i], x };
+    // Moving a trunk stretches its neighbouring horizontals; undo the move if they now cross a card.
+    if (routeHitsBoxes(run.points, all, byId.get(edge.source), byId.get(edge.target))) [run.points[run.i - 1], run.points[run.i]] = before;
   });
   return routes;
+}
+// True when any segment of the route enters a card other than its endpoints (or doubles back through them).
+function routeHitsBoxes(points, boxes, a, b) {
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i - 1], q = points[i];
+    const lo = { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y) }, hi = { x: Math.max(p.x, q.x), y: Math.max(p.y, q.y) };
+    for (const box of boxes) {
+      const r = box.x + box.width, bottom = box.y + box.height;
+      if (hi.x > box.x && lo.x < r && hi.y > box.y && lo.y < bottom) return true;
+      if ((box === a || box === b) && lo.x < r - 0.5 && hi.x > box.x && hi.y >= box.y && lo.y <= bottom && i !== 1 && i !== points.length - 1) return true;
+    }
+  }
+  return false;
+}
+// Collision report used as a production assertion: every segment of every route versus every card that
+// is not one of that route's endpoints.
+export function relationshipCollisions(routes, boxes, edges) {
+  const out = [], byEdge = new Map(edges.map(e => [e.id, e]));
+  for (const [id, points] of routes) {
+    const edge = byEdge.get(id);
+    if (!edge || !points) continue;
+    for (let i = 1; i < points.length; i++) {
+      const p = points[i - 1], q = points[i];
+      const lo = { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y) }, hi = { x: Math.max(p.x, q.x), y: Math.max(p.y, q.y) };
+      for (const box of boxes) {
+        if (box.id === edge.source || box.id === edge.target) continue;
+        if (hi.x > box.x && lo.x < box.x + box.width && hi.y > box.y && lo.y < box.y + box.height) out.push({ edge: id, node: box.id, segment: [p, q] });
+      }
+    }
+  }
+  return out;
+}
+// Last resort: leave right, climb above (or drop below) every card, return along the outer right edge.
+function outerDetour(boxes, a, b, pa, pb) {
+  const x = Math.max(...boxes.map(box => box.r)) + 32;
+  return [{ x: a.r, y: pa }, { x, y: pa }, { x, y: pb }, { x: b.r, y: pb }];
+}
+// Obstacle-aware orthogonal search (Dijkstra over a sparse grid of card-edge offsets). Leaves the source
+// rightwards, enters the target from the right, never enters a card, and prefers few bends and short runs.
+function gridRoute(boxes, a, b, pa, pb, { clearance = 8, standoff = 28, bend = 40 } = {}) {
+  const pad = clearance + 4, margin = clearance - 1;
+  const minY = Math.min(...boxes.map(box => box.y)), maxY = Math.max(...boxes.map(box => box.b)), maxR = Math.max(...boxes.map(box => box.r));
+  const xs = new Set([a.r, b.r, maxR + 32]), ys = new Set([pa, pb, minY - 24, maxY + 24]);
+  for (const box of boxes) {
+    xs.add(box.x - pad); xs.add(box.r + pad); xs.add(box.r + standoff);
+    ys.add(box.y - pad); ys.add(box.b + pad);
+  }
+  const X = [...xs].sort((p, q) => p - q), Y = [...ys].sort((p, q) => p - q);
+  const inside = (x, y) => boxes.some(box => { const m = box === a || box === b ? 0 : margin; return x > box.x - m && x < box.r + m && y > box.y - m && y < box.b + m; });
+  const start = [X.indexOf(a.r), Y.indexOf(pa)], goal = [X.indexOf(b.r), Y.indexOf(pb)];
+  const isPort = (i, j) => (i === start[0] && j === start[1]) || (i === goal[0] && j === goal[1]);
+  // A segment is clear when no card (inflated by margin) overlaps it; the endpoint cards only count strictly.
+  const clear = (x1, y1, x2, y2) => {
+    const lo = { x: Math.min(x1, x2), y: Math.min(y1, y2) }, hi = { x: Math.max(x1, x2), y: Math.max(y1, y2) };
+    return !boxes.some(box => {
+      const m = box === a || box === b ? 0 : margin;
+      return hi.x > box.x - m && lo.x < box.r + m && hi.y > box.y - m && lo.y < box.b + m;
+    });
+  };
+  const W = X.length, dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const key = (i, j, d) => (j * W + i) * 4 + d, dist = new Map(), prev = new Map(), heap = [];
+  const push = (c, k) => { heap.push([c, k]); let n = heap.length - 1; while (n > 0) { const p = (n - 1) >> 1; if (heap[p][0] <= heap[n][0]) break; [heap[p], heap[n]] = [heap[n], heap[p]]; n = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let n = 0; for (;;) { const l = 2 * n + 1, r = l + 1; let m = n; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === n) break; [heap[m], heap[n]] = [heap[n], heap[m]]; n = m; } } return top; };
+  const first = key(start[0], start[1], 0);
+  dist.set(first, 0); push(0, first);
+  while (heap.length) {
+    const [cost, k] = pop();
+    if (cost > dist.get(k)) continue;
+    const d = k % 4, cell = (k - d) / 4, i = cell % W, j = (cell - i) / W;
+    if (i === goal[0] && j === goal[1] && d === 1) {
+      const path = [];
+      for (let c = k; c !== undefined; c = prev.get(c)) { const cc = (c - (c % 4)) / 4; path.push({ x: X[cc % W], y: Y[(cc - (cc % W)) / W] }); }
+      return simplify(path.reverse());
+    }
+    for (let nd = 0; nd < 4; nd++) {
+      if (i === start[0] && j === start[1] && nd !== 0) continue;
+      if (nd === (d ^ 1) && cost > 0) continue;
+      const ni = i + dirs[nd][0], nj = j + dirs[nd][1];
+      if (ni < 0 || nj < 0 || ni >= W || nj >= Y.length) continue;
+      if (!isPort(ni, nj) && inside(X[ni], Y[nj])) continue;
+      if (!clear(X[i], Y[j], X[ni], Y[nj])) continue;
+      if (ni === goal[0] && nj === goal[1] && nd !== 1) continue;
+      const nk = key(ni, nj, nd), nc = cost + Math.abs(X[ni] - X[i]) + Math.abs(Y[nj] - Y[j]) + (nd === d ? 0 : bend);
+      if (nc < (dist.get(nk) ?? Infinity)) { dist.set(nk, nc); prev.set(nk, k); push(nc, nk); }
+    }
+  }
+  return null;
 }
 function simplify(points) {
   const result = [];
