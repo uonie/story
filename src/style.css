@@ -493,11 +493,11 @@ body.share-readonly #add,body.share-readonly #undo,body.share-readonly #redo,bod
 #edges .edge.cross.edge-active path:not(.edge-halo),#edges .edge.cross:hover path:not(.edge-halo){stroke-dasharray:var(--ldash-active)}
 #edges .edge-chip.edge-label-active rect{fill:var(--la)}
 #edges .edge-chip.edge-label-active .edge-label{fill:#fff}
-#edges.has-active .edge:not(.edge-active){opacity:.28}
-#edges.has-active .edge-chip:not(.edge-label-active){opacity:.35}
+#edges.has-active .edge:not(.edge-active){opacity:.45}
+#edges.has-active .edge-chip:not(.edge-label-active){opacity:.6}
 #edges .edge-bundle path{fill:none;stroke:var(--ln);stroke-width:var(--lw-dashed);stroke-dasharray:var(--ldash);stroke-linecap:butt;pointer-events:none}
 #edges .edge.cross:not(.edge-active):not(:hover) path:not(.edge-halo){stroke:transparent}
 #edges .edge.cross:not(.edge-active):not(:hover) path.edge-halo{display:none}
-#edges.has-active .edge-bundle{opacity:.28}
+#edges.has-active .edge-bundle{opacity:.45}
 #edges .edge-port{fill:var(--ln);stroke:var(--lbg);stroke-width:1px}
 #edges .edge-active .edge-port{fill:var(--la)}

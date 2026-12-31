@@ -19,7 +19,7 @@ import { adaptSharedCustomer } from './shared-adapter.js';
 import { appFullscreen, FULLSCREEN_ICON } from './fullscreen.js';
 import { homeNotice } from './home-notice.js';
 import { MIN_ZOOM, MAX_ZOOM, RAIL_KEY, pinchCamera, railCollapsed } from './touch-gestures.js';
-import { bundleRelationshipPaths, routeRearRelationships, placeRelationshipChips } from './relationship-lines.js';
+import { bundleRelationshipPaths, routeRearRelationships, placeRelationshipChips, relationshipCollisions } from './relationship-lines.js';
 
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => crypto.randomUUID();
@@ -1695,6 +1695,10 @@ function drawRelationshipEdges(nodes,edges,byId) {
   if(relationshipLayoutCache?.key!==key){
     const routes=routeRearRelationships(boxes,dashed,{labels:chipSizes});
     relationshipLayoutCache={key,routes,chips:placeRelationshipChips(routes,boxes,chipSizes)};
+    // Guard: a dashed relationship must never run underneath an unrelated card.
+    const collisions=relationshipCollisions(routes,boxes,dashed);
+    edgeLayer.dataset.collisions=String(collisions.length);
+    if(collisions.length)console.error('Relationship lines cross unrelated nodes',collisions.map(({edge,node})=>({edge,node})));
   }
   const {routes,chips}=relationshipLayoutCache,labels=[],activeLabels=[];
   // Layering: idle relationship lines (and their halos) under all hierarchy lines; selected lines on top.

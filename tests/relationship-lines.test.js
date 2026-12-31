@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bundleRelationshipPaths, routeRearRelationships, placeRelationshipChips } from '../src/relationship-lines.js';
+import { bundleRelationshipPaths, routeRearRelationships, placeRelationshipChips, relationshipCollisions } from '../src/relationship-lines.js';
 
 const boxes = ['a', 'b', 'c', 'd'].map((id, i) => ({ id, x: 336, y: 90 + i * 96, width: 224, height: 32 }));
 
@@ -89,4 +89,40 @@ test('bundled paths draw shared runs once with a canvas-locked dash phase', () =
   const runs = bundleRelationshipPaths(['M0 0 L0 10 L0 30', 'M0 5 L0 20', 'M3 0 L9 0'], 8);
   assert.deepEqual(runs.map(r => r.d), ['M0 0 L0 30', 'M3 0 L9 0']);
   assert.deepEqual(runs.map(r => r.offset), [0, 3]);
+});
+
+test('relationshipCollisions reports segments that pass under unrelated cards', () => {
+  const cards = [{ id: 's', x: 0, y: 0, width: 100, height: 30 }, { id: 't', x: 0, y: 200, width: 100, height: 30 }, { id: 'm', x: 110, y: 90, width: 100, height: 30 }];
+  const edges = [{ id: 'st', source: 's', target: 't' }];
+  const under = new Map([['st', [{ x: 100, y: 15 }, { x: 150, y: 15 }, { x: 150, y: 215 }, { x: 100, y: 215 }]]]);
+  assert.deepEqual(relationshipCollisions(under, cards, edges).map(({ edge, node }) => [edge, node]), [['st', 'm']]);
+  assert.deepEqual(relationshipCollisions(routeRearRelationships(cards, edges), cards, edges), []);
+});
+
+test('rear routes never run underneath unrelated cards in dense ragged layouts', () => {
+  let seed = 1;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let trial = 0; trial < 200; trial++) {
+    const cards = [];
+    for (let col = 0, id = 0; col < 6; col++) {
+      for (let k = 0, y = 0, n = 3 + Math.floor(rnd() * 8); k < n; k++) {
+        const height = 40 + Math.floor(rnd() * 70), width = 120 + Math.floor(rnd() * 80);
+        y += 6 + Math.floor(rnd() * 30);
+        cards.push({ id: `n${id++}`, x: col * 240, y, width, height });
+        y += height;
+      }
+    }
+    const edges = [];
+    for (let k = 0; k < 4; k++) {
+      const a = cards[Math.floor(rnd() * cards.length)], b = cards[Math.floor(rnd() * cards.length)];
+      if (a !== b) edges.push({ id: `e${k}`, source: a.id, target: b.id });
+    }
+    const routes = routeRearRelationships(cards, edges, { labels: new Map(edges.map(e => [e.id, { w: 30, h: 16 }])) });
+    assert.deepEqual(relationshipCollisions(routes, cards, edges), [], `trial ${trial}`);
+    for (const edge of edges) {
+      const points = routes.get(edge.id), source = cards.find(c => c.id === edge.source), target = cards.find(c => c.id === edge.target);
+      assert.equal(points[0].x, source.x + source.width);
+      assert.equal(points.at(-1).x, target.x + target.width);
+    }
+  }
 });
