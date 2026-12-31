@@ -199,7 +199,7 @@ export async function verifyCustomerImportBrowser({
   const deleteFixtureTrack = async()=>{
     const remove='[data-delete-track="track-live"]';
     await click(`#customer-nav [data-customer="${activeId}"]`);await shown('#customer-story-tab');
-    await click('#nodes [data-id="primary"]');await shown(remove);
+    await click('#nodes [data-id="primary"]');await shown('#details-open');await click('#details-open');await shown(remove);
     const before=await read();
     await click(remove);await confirmOpen();await click('#confirm-yes');
     await wait("document.querySelector('#confirm-dialog').open&&document.querySelector('#confirm-title').dataset.i18n==='track.lifecycle.deleteStepTwo'");
