@@ -430,7 +430,7 @@ body.share-readonly #add,body.share-readonly #undo,body.share-readonly #redo,bod
 .customer-mode .workspace>.canvas-header{min-height:40px;padding:5px 12px;gap:10px}
 .workspace>.canvas-header .toolbar{gap:6px;align-items:center}
 .workspace>.canvas-header .toolbar>button{min-height:30px;padding:4px 10px;font-size:12px;line-height:1.2}
-.workspace>.canvas-header .toolbar>input{height:30px;padding:4px 9px;font-size:12px}
+.workspace>.canvas-header .toolbar>input,.workspace>.canvas-header .toolbar>.search-box>input{height:30px;padding:4px 9px;font-size:12px}
 .workspace>.canvas-header .subtle{font-size:12px}
 .canvas-bottom>.zoom-tools{margin-left:auto}
 /* A multi-line count must not lift the zoom tools off their bottom inset */
@@ -444,7 +444,7 @@ body.share-readonly #add,body.share-readonly #undo,body.share-readonly #redo,bod
   .customer-mode .workspace>.canvas-header{padding:6px 8px;min-height:0}
   .workspace>.canvas-header .toolbar{gap:5px}
   .workspace>.canvas-header .toolbar>button{min-height:34px;padding:4px 9px;font-size:11px}
-  .workspace>.canvas-header .toolbar>input{height:34px}
+  .workspace>.canvas-header .toolbar>input,.workspace>.canvas-header .toolbar>.search-box>input{height:34px}
   .canvas-bottom>.graph-count-float{font-size:9px;padding:2px 5px}
 }
 /* 481–760px: the visible details overlay covers the right of the canvas, so keep the count left of it.
@@ -512,3 +512,17 @@ body.share-readonly #add,body.share-readonly #undo,body.share-readonly #redo,bod
 body.details-can-open #details-open{display:block;position:fixed;right:14px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:19;font-size:12px;font-weight:600;padding:10px 16px;border:1px solid #e2e8f0;border-radius:20px;background:#f1f5f9;color:#334155;box-shadow:0 6px 20px #0f172a24}
 body.details-can-open #details-open:active{background:#e2e8f0}
 }
+/* STORY search box: clear button */
+.toolbar .search-box{position:relative;display:flex;align-items:center;flex:none}
+#search{padding-right:28px}
+.search-box .search-clear{display:none;position:absolute;right:5px;top:50%;transform:translateY(-50%);width:20px;height:20px;padding:0;border:0;border-radius:999px;background:transparent;color:#64748b;font-size:14px;line-height:20px;text-align:center;cursor:pointer}
+.search-box .search-clear:hover{background:#e2e8f0;color:#334155}
+.search-box .search-clear:focus-visible{outline:2px solid #94a3b8;outline-offset:0}
+.search-box input:not(:placeholder-shown)~.search-clear{display:block}
+.toolbar .level-seg{display:inline-flex;flex:none;align-items:stretch;height:30px;border:1px solid #e2e8f0;border-radius:7px;background:#fff;overflow:hidden}
+.toolbar .level-seg button{display:inline-flex;align-items:center;justify-content:center;min-width:30px;min-height:0;padding:0 7px;border:0;border-radius:0;background:transparent;color:#64748b;font-size:12px;line-height:1;cursor:pointer}
+.toolbar .level-seg button+button{border-left:1px solid #eef2f6}
+.toolbar .level-seg button:hover{background:#f1f5f9;color:#334155}
+.toolbar .level-seg button.on{background:#e2e8f0;color:#1e293b}
+.toolbar .level-seg svg{display:block;flex:none}
+@media(max-width:760px){.toolbar .level-seg{height:34px}.toolbar .level-seg button{min-width:0;padding:0 4px}.toolbar .search-box{flex:1;width:90px}.toolbar .search-box input{width:100%}}
