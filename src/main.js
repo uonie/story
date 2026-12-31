@@ -156,7 +156,7 @@ app.innerHTML = `
         <button id="customer-archive" type="button" aria-haspopup="dialog" aria-controls="customer-manager">${ui('customer.archiveList')}</button>
       </div>
     </div>
-    <section class="workspace view-frame"><div class="canvas-header"><div class="tabs"><span class="subtle">${ui('业务 × 人员 × 进展')}</span></div><div class="toolbar"><span class="search-box"><input id="search" ${attr('aria-label','搜索节点')} ${attr('placeholder','搜索标题、内容、负责人')}><button type="button" class="search-clear" ${attr('aria-label','清空搜索')} ${attr('title','清空搜索 (Esc)')}>×</button><button type="button" class="search-pause" aria-pressed="false" ${attr('aria-label','暂停搜索')} ${attr('title','暂停搜索')}></button><kbd class="search-key" aria-hidden="true">/</kbd></span><button id="icon-toggle" aria-pressed="true" ${attr('title','显示或隐藏节点类型图标')}>${ui('图标')}</button><button id="undo" ${attr('title','撤销最近一次操作')}>${ui('↶ 撤销')}</button><button id="redo" ${attr('title','没有可重做的操作')} disabled>${ui('↷ 重做')}</button><button id="add" class="primary">${ui('＋ 新建节点')}</button><button id="story-fullscreen" class="fullscreen-toggle" type="button" aria-pressed="false" ${attr('title','全屏')} ${attr('aria-label','全屏')}>${FULLSCREEN_ICON}</button></div></div>
+    <section class="workspace view-frame"><div class="canvas-header"><div class="tabs"><span class="subtle">${ui('业务 × 人员 × 进展')}</span></div><div class="toolbar"><span class="search-box"><input id="search" ${attr('aria-label','搜索节点')} ${attr('placeholder','搜索标题、内容、负责人')}><button type="button" class="search-clear" ${attr('aria-label','清空搜索')} ${attr('title','清空搜索 (Esc)')}>×</button></span><button id="icon-toggle" aria-pressed="true" ${attr('title','显示或隐藏节点类型图标')}>${ui('图标')}</button><button id="undo" ${attr('title','撤销最近一次操作')}>${ui('↶ 撤销')}</button><button id="redo" ${attr('title','没有可重做的操作')} disabled>${ui('↷ 重做')}</button><button id="add" class="primary">${ui('＋ 新建节点')}</button><button id="story-fullscreen" class="fullscreen-toggle" type="button" aria-pressed="false" ${attr('title','全屏')} ${attr('aria-label','全屏')}>${FULLSCREEN_ICON}</button></div></div>
     <div class="work-area"><div id="viewport" ${attr('aria-label','工作区故事')}><div id="world"><svg id="edges" aria-hidden="true"></svg><div id="nodes"></div><div id="drop-marker" hidden></div></div><div id="drop-message" role="status" hidden></div><div id="empty-search" hidden>${ui('未找到匹配节点')}</div><div class="canvas-bottom"><span class="graph-count-float">${hosted?'':`<span class="local-first-dot" role="img" ${attr('title','◉ 本地优先 · 无账号 · 不上传数据')} ${attr('aria-label','◉ 本地优先 · 无账号 · 不上传数据')}>◉</span>`}<span id="graph-count"></span></span><div class="zoom-tools workspace-controls" role="group" ${attr('aria-label','customer.canvasControls')}><button id="zoom-out" ${attr('aria-label','缩小')}>−</button><span id="zoom-label"></span><button id="zoom-in" ${attr('aria-label','放大')}>＋</button><button id="zoom-reset" ${attr('aria-label','恢复100%缩放')}>100%</button><button id="fit">${ui('适应画布')}</button><button id="background-toggle" aria-expanded="false" aria-controls="background-menu">${ui('背景 ▾')}</button><div id="background-menu" role="group" ${attr('aria-label','画布背景')} hidden>${[['white','纯白'],['dots','浅底斑点'],['gray','浅灰']].map(([value,label])=>`<button data-background="${value}" aria-pressed="false"><span class="background-preview bg-${value}" aria-hidden="true"></span>${ui(label)}<span class="background-check">✓</span></button>`).join('')}</div></div></div></div><aside id="inspector"></aside></div></section><section id="project-focus-host" class="view-frame" role="tabpanel" aria-labelledby="open-projects" hidden></section><section id="know-me-host" class="view-frame" role="tabpanel" aria-labelledby="know-me-tab" hidden></section>
     <section id="wiki-host" class="view-frame" role="tabpanel" aria-labelledby="wiki-tab" hidden></section><section id="architecture-host" class="view-frame" role="tabpanel" aria-labelledby="architecture-tab" hidden></section></div>
   </main><div id="toast" role="status" hidden></div><dialog id="confirm-dialog"><h3 id="confirm-title"></h3><p id="confirm-body"></p><div class="dialog-actions"><button id="confirm-no">${ui('取消')}</button><button id="confirm-yes" class="danger">${ui('确认')}</button></div></dialog><dialog id="customer-dialog"><form id="customer-form"><h3 id="customer-dialog-title"></h3><label>${ui('工作区名称')}<input id="customer-name" maxlength="100" required autocomplete="off"></label><p id="customer-dialog-note"></p><div class="dialog-actions"><button type="button" id="customer-cancel">${ui('取消')}</button><button type="submit" class="primary">${ui('保存')}</button></div></form></dialog>
@@ -3217,49 +3217,21 @@ document.addEventListener('keydown',event=>{
   if(redo)redoWorkspace();else undoWorkspace();
 });
 $('#home-undo-import').onclick=undoImport;
-const searchModes=['A','B','C'],searchParam=new URLSearchParams(location.search).get('search')?.toUpperCase();
-let searchMode=searchModes.includes(searchParam)?searchParam:'',searchPaused=false;
 function applySearch(){
-  const input=$('#search');if(!input.value)searchPaused=false;
-  query=searchPaused?'':input.value.trim();
-  const box=input.closest('.search-box'),pause=box.querySelector('.search-pause');
-  box.classList.toggle('paused',searchPaused);pause.setAttribute('aria-pressed',String(searchPaused));
-  const label=t(searchPaused?'恢复搜索':'暂停搜索');pause.title=label;pause.setAttribute('aria-label',label);
+  query=$('#search').value.trim();
   const matches=storyMatches(),first=matches.values().next().value,count=revealedStoryNodes.size;
   if(first)reveal(first);
   if(revealedStoryNodes.size!==count)renderStoryVisibility();
   else for(const card of nodeLayer.children)card.classList.toggle('dim',Boolean(query&&!card.dataset.workPackage&&!matches.has(card.dataset.id)));
   if(first)centerOn(first);
 }
-function clearSearch(){const input=$('#search');input.value='';searchPaused=false;applySearch();input.focus();}
-function setSearchMode(mode){
-  searchMode=mode;document.body.dataset.searchMode=mode;
-  if(mode!=='B'&&searchPaused){searchPaused=false;applySearch();}
-  const url=new URL(location.href);url.searchParams.set('search',mode);window.history.replaceState(window.history.state,'',url);
-  document.querySelectorAll('#search-demo [data-search-mode]').forEach(b=>b.classList.toggle('on',b.dataset.searchMode===mode));
-}
+function clearSearch(){const input=$('#search');input.value='';applySearch();input.focus();}
 $('#search').oninput=applySearch;
 $('#search').addEventListener('keydown',event=>{
-  if(event.key!=='Escape'||!['A','C'].includes(searchMode)||!event.target.value||event.isComposing)return;
+  if(event.key!=='Escape'||!event.target.value||event.isComposing)return;
   event.preventDefault();event.stopPropagation();clearSearch();
 });
 $('.search-clear').onclick=clearSearch;
-$('.search-pause').onclick=()=>{searchPaused=!searchPaused;applySearch();};
-document.addEventListener('keydown',event=>{
-  if(searchMode!=='C'||event.defaultPrevented||event.isComposing||event.altKey)return;
-  const mod=event.ctrlKey||event.metaKey,find=mod&&event.key.toLowerCase()==='f'&&!event.shiftKey,slash=!mod&&event.key==='/';
-  if(!find&&!slash)return;
-  if(contentView!=='story'||workspace.view!=='customer'||inlineEdit||nodeEditor?.composing||drag||projectFocus?.isOpen()||document.querySelector('dialog[open]'))return;
-  if(event.target.isContentEditable||event.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))return;
-  const input=$('#search');if(!input||!input.offsetParent)return;
-  event.preventDefault();input.focus();input.select();
-});
-if(searchMode){
-  const panel=document.createElement('div');panel.id='search-demo';
-  panel.innerHTML='<span>搜索方案</span>'+[['A','× 清空'],['B','暂停开关'],['C','快捷键 + ×']].map(([m,l])=>`<button type="button" data-search-mode="${m}">${m} · ${l}</button>`).join('');
-  panel.onclick=event=>{const m=event.target.closest('[data-search-mode]')?.dataset.searchMode;if(m)setSearchMode(m);};
-  document.body.append(panel);setSearchMode(searchMode);
-}
 // Prototype: expand the STORY tree to a fixed depth without touching saved folds.
 function expandStoryLevel(level){
   revealedStoryNodes.clear();levelFoldedStoryNodes.clear();
@@ -3280,13 +3252,52 @@ function expandStoryLevel(level){
   renderStoryVisibility();updateLevelControl(level);fit();
 }
 function updateLevelControl(level){
+  levelCurrent=level;
   document.querySelectorAll('.level-seg [data-level]').forEach(b=>{const on=level!==''&&b.dataset.level===String(level);b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});
 }
-if(searchMode||new URLSearchParams(location.search).has('expand')){
+const levelIconSets={
+  1:{name:'树形缩略',icons:{
+    2:'<circle cx="4" cy="4" r="1.8" fill="currentColor"/><path d="M4 5.8v6.7M4 8h3.6M4 12.5h3.6"/><circle cx="10" cy="8" r="1.8" fill="currentColor"/><circle cx="10" cy="12.5" r="1.8" fill="currentColor"/>',
+    3:'<circle cx="3.5" cy="3.5" r="1.8" fill="currentColor"/><path d="M3.5 5.3v3.2h2.6M8.3 10.3v2.7h2.6"/><circle cx="8.3" cy="8.5" r="1.8" fill="currentColor"/><circle cx="13" cy="13" r="1.8" fill="currentColor"/>',
+    all:'<circle cx="2.6" cy="2.6" r="1.6" fill="currentColor"/><circle cx="6.1" cy="6.1" r="1.6" fill="currentColor"/><circle cx="9.6" cy="9.6" r="1.6" fill="currentColor"/><circle cx="13.1" cy="13.1" r="1.6" fill="currentColor"/><path d="M2.6 4.2v1.9h1.9M6.1 7.7v1.9H8M9.6 11.2v1.9h1.9"/>'}},
+  2:{name:'堆叠横条',icons:{
+    2:'<path stroke-width="2" d="M2.5 3.5h11M6 8h7.5M6 12.5h7.5"/>',
+    3:'<path stroke-width="2" d="M2.5 3h11M5.5 8h8M8.5 13h5"/>',
+    all:'<path stroke-width="1.8" d="M2.5 2.5h11M4.8 6.2h8.7M7.1 9.9h6.4M9.4 13.6h4.1"/>'}},
+  3:{name:'数字徽标',wide:true,icons:{
+    2:'<circle cx="3" cy="4" r="1.6" fill="currentColor"/><path d="M3 5.6v6.4h3"/><circle cx="7.6" cy="12" r="1.6" fill="currentColor"/><text x="16.5" y="11.6" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor" stroke="none">2</text>',
+    3:'<circle cx="3" cy="4" r="1.6" fill="currentColor"/><path d="M3 5.6v6.4h3"/><circle cx="7.6" cy="12" r="1.6" fill="currentColor"/><text x="16.5" y="11.6" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor" stroke="none">3</text>',
+    all:'<circle cx="3" cy="4" r="1.6" fill="currentColor"/><path d="M3 5.6v6.4h3"/><circle cx="7.6" cy="12" r="1.6" fill="currentColor"/><text x="16.5" y="12" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" stroke="none">∞</text>'}},
+  4:{name:'展开箭头',icons:{
+    2:'<path d="M4 3.5l4 3 4-3M4 9l4 3 4-3"/>',
+    3:'<path d="M4 2.3l4 2.6 4-2.6M4 6.7l4 2.6 4-2.6M4 11.1l4 2.6 4-2.6"/>',
+    all:'<path d="M4 2.5l4 3.2 4-3.2M4 7l4 3.2 4-3.2M3 13.5h10"/>',
+    reset:'<path d="M4 2.5l4 3.2 4-3.2M4 13.5l4-3.2 4 3.2"/>'}}
+};
+const levelResetIcon='<path d="M3.4 8.4a4.6 4.6 0 1 0 1.5-3.6"/><path d="M4.6 2.4v2.8h2.8"/>';
+const levelParams=new URLSearchParams(location.search);
+let levelIconSet=levelIconSets[levelParams.get('expandIcons')]?levelParams.get('expandIcons'):'1',levelCurrent='';
+function renderLevelControl(){
+  const seg=$('.level-seg'),set=levelIconSets[levelIconSet],w=set.wide?22:16;
+  seg.dataset.iconSet=levelIconSet;
+  seg.innerHTML=[['2','展开到二级'],['3','展开到三级'],['all','展开全部'],['','恢复默认展开']].map(([v,title])=>{
+    const icon=v?set.icons[v]:set.icons.reset||levelResetIcon,iw=v?w:16;
+    return `<button type="button" data-level="${v}" title="${title}" aria-label="${title}" aria-pressed="false"><svg viewBox="0 0 ${iw} 16" width="${iw}" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg></button>`;
+  }).join('');
+  updateLevelControl(levelCurrent);
+  document.querySelectorAll('#expand-demo [data-icon-set]').forEach(b=>b.classList.toggle('on',b.dataset.iconSet===levelIconSet));
+}
+if(levelParams.has('expandIcons')||levelParams.has('expand')){
   const seg=document.createElement('div');seg.className='level-seg';seg.setAttribute('role','group');seg.setAttribute('aria-label','展开层级');
-  seg.innerHTML=[['2','二级','展开到二级'],['3','三级','展开到三级'],['all','全部','展开全部'],['','↺','恢复默认展开']].map(([v,l,title])=>`<button type="button" data-level="${v}" title="${title}" aria-label="${title}" aria-pressed="false">${l}</button>`).join('');
-  seg.onclick=event=>{const b=event.target.closest('[data-level]');if(b)expandStoryLevel(b.dataset.level);};
+  seg.onclick=event=>{const b=event.target.closest('[data-level]');if(b){levelCurrent=b.dataset.level;expandStoryLevel(levelCurrent);}};
   $('.toolbar .search-box').before(seg);
+  const panel=document.createElement('div');panel.id='expand-demo';
+  panel.innerHTML='<span>图标款式</span>'+Object.entries(levelIconSets).map(([k,v])=>`<button type="button" data-icon-set="${k}">${k} · ${v.name}</button>`).join('');
+  panel.onclick=event=>{
+    const k=event.target.closest('[data-icon-set]')?.dataset.iconSet;if(!k)return;
+    levelIconSet=k;const url=new URL(location.href);url.searchParams.delete('expand');url.searchParams.set('expandIcons',k);window.history.replaceState(window.history.state,'',url);renderLevelControl();
+  };
+  document.body.append(panel);renderLevelControl();
 }
 function downloadWorkspace(contents,{suffix='',name=getLocale()==='en'?'all-data-backup':'全部数据备份'}={}) {
   const blob=new Blob([contents],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
