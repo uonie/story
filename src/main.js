@@ -3258,15 +3258,53 @@ function updateLevelControl(level){
 const levelTreeIcon='<circle cx="3" cy="4" r="1.6" fill="currentColor"/><path d="M3 5.6v6.4h3"/><circle cx="7.6" cy="12" r="1.6" fill="currentColor"/>';
 const levelBadge=(text,size=10,y=11.6)=>`${levelTreeIcon}<text x="16.5" y="${y}" text-anchor="middle" font-size="${size}" font-weight="700" fill="currentColor" stroke="none">${text}</text>`;
 const levelIcons={2:levelBadge('2'),3:levelBadge('3'),all:levelBadge('∞',11,12),'':'<path d="M3.4 8.4a4.6 4.6 0 1 0 1.5-3.6"/><path d="M4.6 2.4v2.8h2.8"/>'};
-let levelCurrent='';
+const levelCollapseIcon='<path d="M4 2.5l4 3.2 4-3.2M4 13.5l4-3.2 4 3.2"/>';
+const levelBars=(rows,x0,step,right)=>rows.map(([y,x])=>`<path d="M${x0+x*step} ${y}H${right}"/>`).join('');
+const levelChev=(x,y,w=2.4,h=1.8)=>`<path d="M${x-w} ${y-h/2}l${w} ${h}l${w} -${h}"/>`;
+const levelIconSets={
+  3:{name:'树形徽标',icons:levelIcons},
+  a:{name:'左箭头+横条',icons:{
+    2:levelChev(3,8)+'<g stroke-width="1.8">'+levelBars([[5,0],[11,1]],8,3,20.5)+'</g>',
+    3:levelChev(3,8)+'<g stroke-width="1.8">'+levelBars([[3.5,0],[8,1],[12.5,2]],8,3,20.5)+'</g>',
+    all:levelChev(3,6.2)+levelChev(3,10.2)+'<g stroke-width="1.6">'+levelBars([[2.5,0],[6.2,1],[9.9,2],[13.6,3]],8,2.6,20.5)+'</g>',
+    '':levelCollapseIcon}},
+  b:{name:'横条+下箭头',icons:{
+    2:'<g stroke-width="1.8">'+levelBars([[2.5,0],[6.5,1]],2.5,3.5,13.5)+'</g>'+levelChev(8,12.2,3,2),
+    3:'<g stroke-width="1.6">'+levelBars([[2,0],[5.2,1],[8.4,2]],2.5,3,13.5)+'</g>'+levelChev(8,12.8,3,2),
+    all:'<g stroke-width="1.6">'+levelBars([[2,0],[5.2,1],[8.4,2]],2.5,3,13.5)+'</g>'+levelChev(6,12.8,2.2,2)+levelChev(11,12.8,2.2,2),
+    '':levelCollapseIcon}},
+  c:{name:'箭头横条成对',icons:{
+    2:[0,1].map(i=>levelChev(3+i*3,5+i*6,1.9,1.6)+`<path stroke-width="1.8" d="M${7.5+i*3} ${5+i*6}H20.5"/>`).join(''),
+    3:[0,1,2].map(i=>levelChev(3+i*3,3+i*5,1.9,1.6)+`<path stroke-width="1.7" d="M${7.5+i*3} ${3+i*5}H20.5"/>`).join(''),
+    all:[0,1,2,3].map(i=>levelChev(3+i*2.6,2.2+i*3.85,1.7,1.4)+`<path stroke-width="1.5" d="M${7+i*2.6} ${2.2+i*3.85}H20.5"/>`).join(''),
+    '':levelCollapseIcon}}
+};
+const levelParams=new URLSearchParams(location.search);
+let levelCurrent='',levelIconSet=levelIconSets[levelParams.get('expandIcons')]?levelParams.get('expandIcons'):'3';
+function renderLevelControl(){
+  const seg=$('.level-seg'),set=levelIconSets[levelIconSet];
+  seg.dataset.iconSet=levelIconSet;
+  seg.innerHTML=[['2','展开到二级'],['3','展开到三级'],['all','展开全部'],['','恢复默认展开']].map(([v,title])=>{
+    const w=v&&levelIconSet!=='b'?22:16;
+    return `<button type="button" data-level="${v}" title="${title}" aria-label="${title}" aria-pressed="false"><svg viewBox="0 0 ${w} 16" width="${w}" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${set.icons[v]}</svg></button>`;
+  }).join('');
+  updateLevelControl(levelCurrent);
+  document.querySelectorAll('#expand-demo [data-icon-set]').forEach(b=>b.classList.toggle('on',b.dataset.iconSet===levelIconSet));
+}
 {
   const seg=document.createElement('div');seg.className='level-seg';seg.setAttribute('role','group');seg.setAttribute('aria-label','展开层级');
-  seg.innerHTML=[['2','展开到二级'],['3','展开到三级'],['all','展开全部'],['','恢复默认展开']].map(([v,title])=>{
-    const w=v?22:16;
-    return `<button type="button" data-level="${v}" title="${title}" aria-label="${title}" aria-pressed="false"><svg viewBox="0 0 ${w} 16" width="${w}" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${levelIcons[v]}</svg></button>`;
-  }).join('');
   seg.onclick=event=>{const b=event.target.closest('[data-level]');if(b)expandStoryLevel(b.dataset.level);};
   $('.toolbar .search-box').before(seg);
+  if(levelParams.has('expandIcons')){
+    const panel=document.createElement('div');panel.id='expand-demo';
+    panel.innerHTML='<span>图标款式</span>'+Object.entries(levelIconSets).map(([k,v])=>`<button type="button" data-icon-set="${k}">${k} ${v.name}</button>`).join('');
+    panel.onclick=event=>{
+      const k=event.target.closest('[data-icon-set]')?.dataset.iconSet;if(!k)return;
+      levelIconSet=k;const url=new URL(location.href);url.searchParams.set('expandIcons',k);window.history.replaceState(window.history.state,'',url);renderLevelControl();
+    };
+    document.body.append(panel);
+  }
+  renderLevelControl();
 }
 function downloadWorkspace(contents,{suffix='',name=getLocale()==='en'?'all-data-backup':'全部数据备份'}={}) {
   const blob=new Blob([contents],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
