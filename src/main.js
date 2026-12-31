@@ -3277,7 +3277,17 @@ const levelIconSets={
     2:[0,1].map(i=>levelChev(3+i*3,5+i*6,1.9,1.6)+`<path stroke-width="1.8" d="M${7.5+i*3} ${5+i*6}H20.5"/>`).join(''),
     3:[0,1,2].map(i=>levelChev(3+i*3,3+i*5,1.9,1.6)+`<path stroke-width="1.7" d="M${7.5+i*3} ${3+i*5}H20.5"/>`).join(''),
     all:[0,1,2,3].map(i=>levelChev(3+i*2.6,2.2+i*3.85,1.7,1.4)+`<path stroke-width="1.5" d="M${7+i*2.6} ${2.2+i*3.85}H20.5"/>`).join(''),
-    '':levelCollapseIcon}}
+    '':levelCollapseIcon}},
+  d1:{name:'横线+外撑箭头',w:16,icons:{
+    2:'<g stroke-width="1.8"><path d="M3 5.5H13M3 10.5H13"/></g>',
+    3:'<g stroke-width="1.7"><path d="M3 4H13M3 8H13M3 12H13"/></g>',
+    all:'<g stroke-width="1.7"><path d="M4.5 6.5L8 3l3.5 3.5M4.5 9.5L8 13l3.5-3.5"/></g>',
+    '':levelIcons['']}},
+  d2:{name:'横线+相对箭头',w:16,icons:{
+    2:'<g stroke-width="1.8"><path d="M3 5.5H13M3 10.5H13"/></g>',
+    3:'<g stroke-width="1.7"><path d="M3 4H13M3 8H13M3 12H13"/></g>',
+    all:'<g stroke-width="1.7"><path d="M4.5 3L8 6.5L11.5 3M4.5 13L8 9.5l3.5 3.5"/></g>',
+    '':levelIcons['']}}
 };
 const levelParams=new URLSearchParams(location.search);
 let levelCurrent='',levelIconSet=levelIconSets[levelParams.get('expandIcons')]?levelParams.get('expandIcons'):'3';
@@ -3285,7 +3295,7 @@ function renderLevelControl(){
   const seg=$('.level-seg'),set=levelIconSets[levelIconSet];
   seg.dataset.iconSet=levelIconSet;
   seg.innerHTML=[['2','展开到二级'],['3','展开到三级'],['all','展开全部'],['','恢复默认展开']].map(([v,title])=>{
-    const w=v&&levelIconSet!=='b'?22:16;
+    const w=set.w||(v&&levelIconSet!=='b'?22:16);
     return `<button type="button" data-level="${v}" title="${title}" aria-label="${title}" aria-pressed="false"><svg viewBox="0 0 ${w} 16" width="${w}" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${set.icons[v]}</svg></button>`;
   }).join('');
   updateLevelControl(levelCurrent);
