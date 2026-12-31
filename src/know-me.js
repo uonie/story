@@ -155,13 +155,18 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
       if (cards.length < KNOW_ME_MAX_CARDS) slot = knowMeNextSlot(displayed,width);
     }
     catch (error) { report(error); return false; }
-    for (const card of displayed) {
+    // Write geometry, read every heading once, then write textareas: one reflow instead of one per card.
+    const painted = displayed.map(card=>{
       const element = elements.get(card.id);
       element.style.left = `${card.x}px`; element.style.top = `${card.y}px`;
       element.style.width = `${card.width}px`; element.style.height = `${card.height}px`;
       element.style.setProperty('--know-me-color',card.color);
-      element.querySelector('textarea').style.height = `${card.height-element.querySelector('.know-me-heading').offsetHeight-CARD_CHROME}px`;
-    }
+      return element;
+    });
+    const headings = painted.map(element=>element.querySelector('.know-me-heading').offsetHeight);
+    painted.forEach((element,index)=>{
+      element.querySelector('textarea').style.height = `${displayed[index].height-headings[index]-CARD_CHROME}px`;
+    });
     for (const [id,element] of elements) {
       if (!cardFor(id)) { element.remove(); elements.delete(id); measurements.delete(id); }
     }
@@ -357,9 +362,15 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
       try { next=arrangeKnowMeCards(cards,availableWidth(),displayed,measureHeight); }
       catch (error) { report(error); return; }
       if (same(next,cards)) { scroll.scrollTo({left:0,top:0}); return; }
+      // Optimistic: show the arrangement now and save in the background; restore it only if that save fails.
       historyGroup=null; cards=next;
-      if (await flush()) { paint(null,{persistLayout:false}); scroll.scrollTo({left:0,top:0}); }
-      else { cards=before; paint(null,{persistLayout:false}); }
+      const arranged=clone(next);
+      paint(null,{persistLayout:false}); scroll.scrollTo({left:0,top:0});
+      afterSave(flush(),ok=>{
+        // A save that was merely rescheduled behind an in-flight one is not a failure.
+        if (ok || errorBox.hidden || destroyed || !same(cards,arranged)) return;
+        cards=before; paint(null,{persistLayout:false});
+      });
       return;
     }
     if (action === 'background') {
