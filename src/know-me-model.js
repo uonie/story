@@ -118,12 +118,16 @@ export function layoutKnowMe(cards,priorityId=null,{snapToGrid=true}={}) {
   return validateKnowMeCards(result);
 }
 
-function findSlot(cards,width,height,availableWidth,left=0,after=null) {
+// `sorted` lets pack reuse one visual-order index instead of re-sorting every card per slot.
+function findSlot(cards,width,height,availableWidth,left=0,after=null,sorted=null) {
   const right = Math.min(KNOW_ME_MAX_POSITION,left+Math.max(availableWidth-width,0));
   if (left>right) return null;
   const positions = [...new Set([left,...cards.map(nextX).filter(x=>x>=left&&x<=right)])].sort((a,b)=>a-b);
-  const obstacles = [...cards].sort(visualOrder);
+  const obstacles = sorted?.cards ?? [...cards].sort(visualOrder);
   const earliest = Math.max(0,after?.y ?? 0);
+  // Cards ending at or above `earliest` can never move y (y only grows from there), so skip them.
+  const tallest = sorted?.tallest ?? Math.max(0,...cards.map(card=>card.height));
+  const first = lowerBound(obstacles,earliest-tallest-KNOW_ME_GAP);
   let best = null;
   for (const x of positions) {
     const overlapsX = card => x<nextX(card) && x+width+KNOW_ME_GAP>card.x;
@@ -132,13 +136,15 @@ function findSlot(cards,width,height,availableWidth,left=0,after=null) {
     // Starting to the left on the same line would put this card before its predecessor.
     if (after && x<after.x && after.y>=0) {
       y = nextY(after);
-      for (const card of obstacles) {
+      for (let i = first; i<obstacles.length; i++) {
+        const card = obstacles[i];
         if (card.y>earliest) break;
         const bottom = nextY(card);
         if (bottom>earliest && overlapsX(card)) y = Math.min(y,bottom);
       }
     }
-    for (const card of obstacles) {
+    for (let i = first; i<obstacles.length; i++) {
+      const card = obstacles[i];
       if (y+height+KNOW_ME_GAP<=card.y) break;
       if (y<nextY(card) && overlapsX(card)) y = nextY(card);
     }
@@ -148,20 +154,33 @@ function findSlot(cards,width,height,availableWidth,left=0,after=null) {
   return best;
 }
 
+function lowerBound(cards,y) {
+  let low = 0, high = cards.length;
+  while (low<high) { const middle = (low+high)>>1; if (cards[middle].y<=y) low = middle+1; else high = middle; }
+  return low;
+}
+
 function pack(cards,width,anchor=null) {
   const placed = anchor ? [anchor] : [];
-  let left = 0, after = null;
+  const sorted = {cards:[...placed],tallest:anchor?.height ?? 0};
+  let left = 0, after = null, farthest = anchor ? nextX(anchor) : 0;
   for (const card of cards) {
     if (card===anchor) continue;
-    let slot = findSlot(placed,card.width,card.height,width,left,after);
+    let slot = findSlot(placed,card.width,card.height,width,left,after,sorted);
     if (!slot) {
-      left = Math.max(0,...placed.map(nextX));
+      left = Math.max(0,farthest);
       slot = findSlot([],card.width,card.height,width,left);
     }
     if (!slot) throw new Error(t('信息卡片位置和尺寸无效。'));
     Object.assign(card,slot);
     after = card;
     placed.push(card);
+    // Insert after equal keys, matching the stable sort findSlot would otherwise perform.
+    let index = sorted.cards.length;
+    while (index>0 && visualOrder(sorted.cards[index-1],card)>0) index--;
+    sorted.cards.splice(index,0,card);
+    sorted.tallest = Math.max(sorted.tallest,card.height);
+    farthest = Math.max(farthest,nextX(card));
   }
 }
 
