@@ -3255,49 +3255,18 @@ function updateLevelControl(level){
   levelCurrent=level;
   document.querySelectorAll('.level-seg [data-level]').forEach(b=>{const on=level!==''&&b.dataset.level===String(level);b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});
 }
-const levelIconSets={
-  1:{name:'树形缩略',icons:{
-    2:'<circle cx="4" cy="4" r="1.8" fill="currentColor"/><path d="M4 5.8v6.7M4 8h3.6M4 12.5h3.6"/><circle cx="10" cy="8" r="1.8" fill="currentColor"/><circle cx="10" cy="12.5" r="1.8" fill="currentColor"/>',
-    3:'<circle cx="3.5" cy="3.5" r="1.8" fill="currentColor"/><path d="M3.5 5.3v3.2h2.6M8.3 10.3v2.7h2.6"/><circle cx="8.3" cy="8.5" r="1.8" fill="currentColor"/><circle cx="13" cy="13" r="1.8" fill="currentColor"/>',
-    all:'<circle cx="2.6" cy="2.6" r="1.6" fill="currentColor"/><circle cx="6.1" cy="6.1" r="1.6" fill="currentColor"/><circle cx="9.6" cy="9.6" r="1.6" fill="currentColor"/><circle cx="13.1" cy="13.1" r="1.6" fill="currentColor"/><path d="M2.6 4.2v1.9h1.9M6.1 7.7v1.9H8M9.6 11.2v1.9h1.9"/>'}},
-  2:{name:'堆叠横条',icons:{
-    2:'<path stroke-width="2" d="M2.5 3.5h11M6 8h7.5M6 12.5h7.5"/>',
-    3:'<path stroke-width="2" d="M2.5 3h11M5.5 8h8M8.5 13h5"/>',
-    all:'<path stroke-width="1.8" d="M2.5 2.5h11M4.8 6.2h8.7M7.1 9.9h6.4M9.4 13.6h4.1"/>'}},
-  3:{name:'数字徽标',wide:true,icons:{
-    2:'<circle cx="3" cy="4" r="1.6" fill="currentColor"/><path d="M3 5.6v6.4h3"/><circle cx="7.6" cy="12" r="1.6" fill="currentColor"/><text x="16.5" y="11.6" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor" stroke="none">2</text>',
-    3:'<circle cx="3" cy="4" r="1.6" fill="currentColor"/><path d="M3 5.6v6.4h3"/><circle cx="7.6" cy="12" r="1.6" fill="currentColor"/><text x="16.5" y="11.6" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor" stroke="none">3</text>',
-    all:'<circle cx="3" cy="4" r="1.6" fill="currentColor"/><path d="M3 5.6v6.4h3"/><circle cx="7.6" cy="12" r="1.6" fill="currentColor"/><text x="16.5" y="12" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" stroke="none">∞</text>'}},
-  4:{name:'展开箭头',icons:{
-    2:'<path d="M4 3.5l4 3 4-3M4 9l4 3 4-3"/>',
-    3:'<path d="M4 2.3l4 2.6 4-2.6M4 6.7l4 2.6 4-2.6M4 11.1l4 2.6 4-2.6"/>',
-    all:'<path d="M4 2.5l4 3.2 4-3.2M4 7l4 3.2 4-3.2M3 13.5h10"/>',
-    reset:'<path d="M4 2.5l4 3.2 4-3.2M4 13.5l4-3.2 4 3.2"/>'}}
-};
-const levelResetIcon='<path d="M3.4 8.4a4.6 4.6 0 1 0 1.5-3.6"/><path d="M4.6 2.4v2.8h2.8"/>';
-const levelParams=new URLSearchParams(location.search);
-let levelIconSet=levelIconSets[levelParams.get('expandIcons')]?levelParams.get('expandIcons'):'1',levelCurrent='';
-function renderLevelControl(){
-  const seg=$('.level-seg'),set=levelIconSets[levelIconSet],w=set.wide?22:16;
-  seg.dataset.iconSet=levelIconSet;
-  seg.innerHTML=[['2','展开到二级'],['3','展开到三级'],['all','展开全部'],['','恢复默认展开']].map(([v,title])=>{
-    const icon=v?set.icons[v]:set.icons.reset||levelResetIcon,iw=v?w:16;
-    return `<button type="button" data-level="${v}" title="${title}" aria-label="${title}" aria-pressed="false"><svg viewBox="0 0 ${iw} 16" width="${iw}" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg></button>`;
-  }).join('');
-  updateLevelControl(levelCurrent);
-  document.querySelectorAll('#expand-demo [data-icon-set]').forEach(b=>b.classList.toggle('on',b.dataset.iconSet===levelIconSet));
-}
-if(levelParams.has('expandIcons')||levelParams.has('expand')){
+const levelTreeIcon='<circle cx="3" cy="4" r="1.6" fill="currentColor"/><path d="M3 5.6v6.4h3"/><circle cx="7.6" cy="12" r="1.6" fill="currentColor"/>';
+const levelBadge=(text,size=10,y=11.6)=>`${levelTreeIcon}<text x="16.5" y="${y}" text-anchor="middle" font-size="${size}" font-weight="700" fill="currentColor" stroke="none">${text}</text>`;
+const levelIcons={2:levelBadge('2'),3:levelBadge('3'),all:levelBadge('∞',11,12),'':'<path d="M3.4 8.4a4.6 4.6 0 1 0 1.5-3.6"/><path d="M4.6 2.4v2.8h2.8"/>'};
+let levelCurrent='';
+{
   const seg=document.createElement('div');seg.className='level-seg';seg.setAttribute('role','group');seg.setAttribute('aria-label','展开层级');
-  seg.onclick=event=>{const b=event.target.closest('[data-level]');if(b){levelCurrent=b.dataset.level;expandStoryLevel(levelCurrent);}};
+  seg.innerHTML=[['2','展开到二级'],['3','展开到三级'],['all','展开全部'],['','恢复默认展开']].map(([v,title])=>{
+    const w=v?22:16;
+    return `<button type="button" data-level="${v}" title="${title}" aria-label="${title}" aria-pressed="false"><svg viewBox="0 0 ${w} 16" width="${w}" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${levelIcons[v]}</svg></button>`;
+  }).join('');
+  seg.onclick=event=>{const b=event.target.closest('[data-level]');if(b)expandStoryLevel(b.dataset.level);};
   $('.toolbar .search-box').before(seg);
-  const panel=document.createElement('div');panel.id='expand-demo';
-  panel.innerHTML='<span>图标款式</span>'+Object.entries(levelIconSets).map(([k,v])=>`<button type="button" data-icon-set="${k}">${k} · ${v.name}</button>`).join('');
-  panel.onclick=event=>{
-    const k=event.target.closest('[data-icon-set]')?.dataset.iconSet;if(!k)return;
-    levelIconSet=k;const url=new URL(location.href);url.searchParams.delete('expand');url.searchParams.set('expandIcons',k);window.history.replaceState(window.history.state,'',url);renderLevelControl();
-  };
-  document.body.append(panel);renderLevelControl();
 }
 function downloadWorkspace(contents,{suffix='',name=getLocale()==='en'?'all-data-backup':'全部数据备份'}={}) {
   const blob=new Blob([contents],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
