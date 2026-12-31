@@ -331,10 +331,18 @@ export function createKnowMe({host,getCards,onChange,onError,onConfirmDelete,get
     if (swatch) {
       const card = cardFor(paletteId);
       if (!card) return report(new Error(t('信息卡片已不存在。')));
+      const previous = card.color, next = swatch.dataset.knowMeColor, element = elements.get(card.id);
+      // Optimistic: close and recolour now (colour never affects layout), then save in the background.
+      closePalette();
+      if (previous === next) return;
       historyGroup = null;
-      card.color = swatch.dataset.knowMeColor; paint(card.id);
-      if (await flush()) closePalette();
-      else for (const button of paletteHost.children) button.setAttribute('aria-pressed',String(button===swatch));
+      card.color = next; element?.style.setProperty('--know-me-color',next);
+      afterSave(flush(),ok=>{
+        // A save that was merely rescheduled behind an in-flight one is not a failure.
+        if (ok || errorBox.hidden || card.color !== next || !cardFor(card.id)) return;
+        card.color = previous; element?.style.setProperty('--know-me-color',previous);
+        if (!isDirty()) { failure = null; errorBox.hidden = true; }
+      });
       return;
     }
     const button = event.target.closest('[data-know-me-action]');
