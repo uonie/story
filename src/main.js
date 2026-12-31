@@ -48,7 +48,7 @@ function redoStack() {
   return redoStacks.get(history);
 }
 const recentProjects=new Map();
-const revealedStoryNodes=new Set();
+const revealedStoryNodes=new Set(),levelFoldedStoryNodes=new Set();
 const storyFoldsByCustomer=new Map();
 const storyCameras=new Map();
 const formDrafts=new Map(),formKeys=new WeakMap(),formBaselines=new WeakMap();
@@ -86,15 +86,15 @@ const mainTabs=[
   {id:'architecture-tab',view:'architecture',panel:'architecture-host',label:'ARCH'}
 ];
 function storyCollapsed(node,folds=storyFoldsByCustomer.get(workspace.activeCustomerId)) {
-  return node.id!==nodeDraft?.revealId&&!revealedStoryNodes.has(node.id)&&(folds?.get(node.id)??node.collapsed);
+  return node.id!==nodeDraft?.revealId&&!revealedStoryNodes.has(node.id)&&(levelFoldedStoryNodes.has(node.id)||(folds?.get(node.id)??node.collapsed));
 }
 function setStoryFold(id,collapsed) {
   const customerId=workspace.activeCustomerId,folds=storyFoldsByCustomer.get(customerId)||new Map();
-  folds.set(id,collapsed);storyFoldsByCustomer.set(customerId,folds);revealedStoryNodes.delete(id);
+  folds.set(id,collapsed);storyFoldsByCustomer.set(customerId,folds);revealedStoryNodes.delete(id);levelFoldedStoryNodes.delete(id);
 }
 function rebuildProjection() {
   const folds=storyFoldsByCustomer.get(workspace.activeCustomerId);
-  const graph=folds?.size||revealedStoryNodes.size||nodeDraft?.revealId?{...data,nodes:data.nodes.map(node=>{
+  const graph=folds?.size||revealedStoryNodes.size||levelFoldedStoryNodes.size||nodeDraft?.revealId?{...data,nodes:data.nodes.map(node=>{
     const collapsed=storyCollapsed(node,folds);
     return collapsed===node.collapsed?node:{...node,collapsed};
   })}:data;
@@ -156,7 +156,7 @@ app.innerHTML = `
         <button id="customer-archive" type="button" aria-haspopup="dialog" aria-controls="customer-manager">${ui('customer.archiveList')}</button>
       </div>
     </div>
-    <section class="workspace view-frame"><div class="canvas-header"><div class="tabs"><span class="subtle">${ui('业务 × 人员 × 进展')}</span></div><div class="toolbar"><input id="search" ${attr('aria-label','搜索节点')} ${attr('placeholder','搜索标题、内容、负责人')}><button id="icon-toggle" aria-pressed="true" ${attr('title','显示或隐藏节点类型图标')}>${ui('图标')}</button><button id="undo" ${attr('title','撤销最近一次操作')}>${ui('↶ 撤销')}</button><button id="redo" ${attr('title','没有可重做的操作')} disabled>${ui('↷ 重做')}</button><button id="add" class="primary">${ui('＋ 新建节点')}</button><button id="story-fullscreen" class="fullscreen-toggle" type="button" aria-pressed="false" ${attr('title','全屏')} ${attr('aria-label','全屏')}>${FULLSCREEN_ICON}</button></div></div>
+    <section class="workspace view-frame"><div class="canvas-header"><div class="tabs"><span class="subtle">${ui('业务 × 人员 × 进展')}</span></div><div class="toolbar"><span class="search-box"><input id="search" ${attr('aria-label','搜索节点')} ${attr('placeholder','搜索标题、内容、负责人')}><button type="button" class="search-clear" ${attr('aria-label','清空搜索')} ${attr('title','清空搜索 (Esc)')}>×</button><button type="button" class="search-pause" aria-pressed="false" ${attr('aria-label','暂停搜索')} ${attr('title','暂停搜索')}></button><kbd class="search-key" aria-hidden="true">/</kbd></span><button id="icon-toggle" aria-pressed="true" ${attr('title','显示或隐藏节点类型图标')}>${ui('图标')}</button><button id="undo" ${attr('title','撤销最近一次操作')}>${ui('↶ 撤销')}</button><button id="redo" ${attr('title','没有可重做的操作')} disabled>${ui('↷ 重做')}</button><button id="add" class="primary">${ui('＋ 新建节点')}</button><button id="story-fullscreen" class="fullscreen-toggle" type="button" aria-pressed="false" ${attr('title','全屏')} ${attr('aria-label','全屏')}>${FULLSCREEN_ICON}</button></div></div>
     <div class="work-area"><div id="viewport" ${attr('aria-label','工作区故事')}><div id="world"><svg id="edges" aria-hidden="true"></svg><div id="nodes"></div><div id="drop-marker" hidden></div></div><div id="drop-message" role="status" hidden></div><div id="empty-search" hidden>${ui('未找到匹配节点')}</div><div class="canvas-bottom"><span class="graph-count-float">${hosted?'':`<span class="local-first-dot" role="img" ${attr('title','◉ 本地优先 · 无账号 · 不上传数据')} ${attr('aria-label','◉ 本地优先 · 无账号 · 不上传数据')}>◉</span>`}<span id="graph-count"></span></span><div class="zoom-tools workspace-controls" role="group" ${attr('aria-label','customer.canvasControls')}><button id="zoom-out" ${attr('aria-label','缩小')}>−</button><span id="zoom-label"></span><button id="zoom-in" ${attr('aria-label','放大')}>＋</button><button id="zoom-reset" ${attr('aria-label','恢复100%缩放')}>100%</button><button id="fit">${ui('适应画布')}</button><button id="background-toggle" aria-expanded="false" aria-controls="background-menu">${ui('背景 ▾')}</button><div id="background-menu" role="group" ${attr('aria-label','画布背景')} hidden>${[['white','纯白'],['dots','浅底斑点'],['gray','浅灰']].map(([value,label])=>`<button data-background="${value}" aria-pressed="false"><span class="background-preview bg-${value}" aria-hidden="true"></span>${ui(label)}<span class="background-check">✓</span></button>`).join('')}</div></div></div></div><aside id="inspector"></aside></div></section><section id="project-focus-host" class="view-frame" role="tabpanel" aria-labelledby="open-projects" hidden></section><section id="know-me-host" class="view-frame" role="tabpanel" aria-labelledby="know-me-tab" hidden></section>
     <section id="wiki-host" class="view-frame" role="tabpanel" aria-labelledby="wiki-tab" hidden></section><section id="architecture-host" class="view-frame" role="tabpanel" aria-labelledby="architecture-tab" hidden></section></div>
   </main><div id="toast" role="status" hidden></div><dialog id="confirm-dialog"><h3 id="confirm-title"></h3><p id="confirm-body"></p><div class="dialog-actions"><button id="confirm-no">${ui('取消')}</button><button id="confirm-yes" class="danger">${ui('确认')}</button></div></dialog><dialog id="customer-dialog"><form id="customer-form"><h3 id="customer-dialog-title"></h3><label>${ui('工作区名称')}<input id="customer-name" maxlength="100" required autocomplete="off"></label><p id="customer-dialog-note"></p><div class="dialog-actions"><button type="button" id="customer-cancel">${ui('取消')}</button><button type="submit" class="primary">${ui('保存')}</button></div></form></dialog>
@@ -867,7 +867,7 @@ function activateWorkspace(persist=true) {
   contentView='story';
   stopNodeEditor(false);
   clearInline();
-  revealedStoryNodes.clear();
+  revealedStoryNodes.clear();levelFoldedStoryNodes.clear();
   const customer=currentCustomer();
   loadCustomer();history=histories.get(customer?.id)||[];
   selected=null;selectedIds.clear();creating=false;parentId=null;sizes=Object.create(null);query='';$('#search').value='';drag=null;
@@ -1435,7 +1435,7 @@ function resetShareView() {
   stopNodeEditor(false);clearInline();closeBackground();
   for(const map of [histories,storyCameras,storyFoldsByCustomer,recentProjects,formDrafts])
     for(const key of [...map.keys()])if(String(key).startsWith('share:'))map.delete(key);
-  revealedStoryNodes.clear();
+  revealedStoryNodes.clear();levelFoldedStoryNodes.clear();
 }
 function syncShareMode() {
   if(!shareMode||syncingShare)return false;
@@ -2817,6 +2817,14 @@ document.addEventListener('keydown',event=>{
 function setNodesCollapsed(ids,collapsed) {
   const parents=new Set(data.edges.filter(edge=>edge.type==='contains').map(edge=>edge.source));
   const candidates=ids.filter(id=>parents.has(id));
+  const levelFolded=candidates.filter(id=>levelFoldedStoryNodes.has(id));
+  if(levelFolded.length){
+    levelFolded.forEach(id=>levelFoldedStoryNodes.delete(id));
+    if(!collapsed){
+      levelFolded.forEach(id=>{if(storyCollapsed(data.nodes.find(node=>node.id===id)))revealedStoryNodes.add(id);});
+      renderStoryVisibility();updateLevelControl('');return;
+    }
+  }
   const anchors=candidates.filter(id=>nodeLayer.querySelector(`[data-id="${CSS.escape(id)}"]`))
     .map(id=>displayGraph.nodes.find(node=>node.id===id));
   function restoreAnchor() {
@@ -3192,7 +3200,7 @@ async function stepHistory(redo) {
     const target=redo?history:redoStack();
     source.pop();target.push(reverse);if(target.length>30)target.shift();
     data=next;Object.assign(currentCustomer(),{knowMeCards:structuredClone(cards),architectureDiagrams});setCustomerWiki(currentCustomer(),wiki);if(contentView==='wiki')wikiView?.refresh();
-    lastProjectEdit=null;lastKnowMeEdit=null;saveFailed=false;revealedStoryNodes.clear();
+    lastProjectEdit=null;lastKnowMeEdit=null;saveFailed=false;revealedStoryNodes.clear();levelFoldedStoryNodes.clear();
     selected=null;creating=false;render();if(contentView==='know-me')knowMe.refresh();
     if(contentView==='architecture')architectureView.refresh();
   }finally {historyStepping=false;}
@@ -3209,14 +3217,77 @@ document.addEventListener('keydown',event=>{
   if(redo)redoWorkspace();else undoWorkspace();
 });
 $('#home-undo-import').onclick=undoImport;
-$('#search').oninput=event=>{
-  query=event.target.value.trim();
+const searchModes=['A','B','C'],searchParam=new URLSearchParams(location.search).get('search')?.toUpperCase();
+let searchMode=searchModes.includes(searchParam)?searchParam:'',searchPaused=false;
+function applySearch(){
+  const input=$('#search');if(!input.value)searchPaused=false;
+  query=searchPaused?'':input.value.trim();
+  const box=input.closest('.search-box'),pause=box.querySelector('.search-pause');
+  box.classList.toggle('paused',searchPaused);pause.setAttribute('aria-pressed',String(searchPaused));
+  const label=t(searchPaused?'恢复搜索':'暂停搜索');pause.title=label;pause.setAttribute('aria-label',label);
   const matches=storyMatches(),first=matches.values().next().value,count=revealedStoryNodes.size;
   if(first)reveal(first);
   if(revealedStoryNodes.size!==count)renderStoryVisibility();
   else for(const card of nodeLayer.children)card.classList.toggle('dim',Boolean(query&&!card.dataset.workPackage&&!matches.has(card.dataset.id)));
   if(first)centerOn(first);
-};
+}
+function clearSearch(){const input=$('#search');input.value='';searchPaused=false;applySearch();input.focus();}
+function setSearchMode(mode){
+  searchMode=mode;document.body.dataset.searchMode=mode;
+  if(mode!=='B'&&searchPaused){searchPaused=false;applySearch();}
+  const url=new URL(location.href);url.searchParams.set('search',mode);window.history.replaceState(window.history.state,'',url);
+  document.querySelectorAll('#search-demo [data-search-mode]').forEach(b=>b.classList.toggle('on',b.dataset.searchMode===mode));
+}
+$('#search').oninput=applySearch;
+$('#search').addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||!['A','C'].includes(searchMode)||!event.target.value||event.isComposing)return;
+  event.preventDefault();event.stopPropagation();clearSearch();
+});
+$('.search-clear').onclick=clearSearch;
+$('.search-pause').onclick=()=>{searchPaused=!searchPaused;applySearch();};
+document.addEventListener('keydown',event=>{
+  if(searchMode!=='C'||event.defaultPrevented||event.isComposing||event.altKey)return;
+  const mod=event.ctrlKey||event.metaKey,find=mod&&event.key.toLowerCase()==='f'&&!event.shiftKey,slash=!mod&&event.key==='/';
+  if(!find&&!slash)return;
+  if(contentView!=='story'||workspace.view!=='customer'||inlineEdit||nodeEditor?.composing||drag||projectFocus?.isOpen()||document.querySelector('dialog[open]'))return;
+  if(event.target.isContentEditable||event.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))return;
+  const input=$('#search');if(!input||!input.offsetParent)return;
+  event.preventDefault();input.focus();input.select();
+});
+if(searchMode){
+  const panel=document.createElement('div');panel.id='search-demo';
+  panel.innerHTML='<span>搜索方案</span>'+[['A','× 清空'],['B','暂停开关'],['C','快捷键 + ×']].map(([m,l])=>`<button type="button" data-search-mode="${m}">${m} · ${l}</button>`).join('');
+  panel.onclick=event=>{const m=event.target.closest('[data-search-mode]')?.dataset.searchMode;if(m)setSearchMode(m);};
+  document.body.append(panel);setSearchMode(searchMode);
+}
+// Prototype: expand the STORY tree to a fixed depth without touching saved folds.
+function expandStoryLevel(level){
+  revealedStoryNodes.clear();levelFoldedStoryNodes.clear();
+  if(level){
+    const limit=level==='all'?Infinity:Number(level),contains=data.edges.filter(edge=>edge.type==='contains');
+    const hasParent=new Set(contains.map(edge=>edge.target)),parents=new Set(contains.map(edge=>edge.source));
+    const children=new Map();contains.forEach(edge=>{if(!children.has(edge.source))children.set(edge.source,[]);children.get(edge.source).push(edge.target);});
+    const depth=new Map(),queue=data.nodes.filter(node=>!hasParent.has(node.id)).map(node=>[node.id,1]);
+    while(queue.length){const [id,d]=queue.shift();if(depth.has(id))continue;depth.set(id,d);(children.get(id)||[]).forEach(child=>queue.push([child,d+1]));}
+    const folds=storyFoldsByCustomer.get(workspace.activeCustomerId);
+    for(const node of data.nodes){
+      if(!parents.has(node.id))continue;
+      const open=(depth.get(node.id)||1)<limit,folded=folds?.get(node.id)??node.collapsed;
+      if(open&&folded)revealedStoryNodes.add(node.id);
+      else if(!open&&!folded)levelFoldedStoryNodes.add(node.id);
+    }
+  }
+  renderStoryVisibility();updateLevelControl(level);fit();
+}
+function updateLevelControl(level){
+  document.querySelectorAll('.level-seg [data-level]').forEach(b=>{const on=level!==''&&b.dataset.level===String(level);b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));});
+}
+if(searchMode||new URLSearchParams(location.search).has('expand')){
+  const seg=document.createElement('div');seg.className='level-seg';seg.setAttribute('role','group');seg.setAttribute('aria-label','展开层级');
+  seg.innerHTML=[['2','二级','展开到二级'],['3','三级','展开到三级'],['all','全部','展开全部'],['','↺','恢复默认展开']].map(([v,l,title])=>`<button type="button" data-level="${v}" title="${title}" aria-label="${title}" aria-pressed="false">${l}</button>`).join('');
+  seg.onclick=event=>{const b=event.target.closest('[data-level]');if(b)expandStoryLevel(b.dataset.level);};
+  $('.toolbar .search-box').before(seg);
+}
 function downloadWorkspace(contents,{suffix='',name=getLocale()==='en'?'all-data-backup':'全部数据备份'}={}) {
   const blob=new Blob([contents],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
   a.href=url;a.download=`Story-${name}-${new Date().toISOString().slice(0,10)}${suffix}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);

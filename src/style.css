@@ -430,7 +430,7 @@ body.share-readonly #add,body.share-readonly #undo,body.share-readonly #redo,bod
 .customer-mode .workspace>.canvas-header{min-height:40px;padding:5px 12px;gap:10px}
 .workspace>.canvas-header .toolbar{gap:6px;align-items:center}
 .workspace>.canvas-header .toolbar>button{min-height:30px;padding:4px 10px;font-size:12px;line-height:1.2}
-.workspace>.canvas-header .toolbar>input{height:30px;padding:4px 9px;font-size:12px}
+.workspace>.canvas-header .toolbar>input,.workspace>.canvas-header .toolbar>.search-box>input{height:30px;padding:4px 9px;font-size:12px}
 .workspace>.canvas-header .subtle{font-size:12px}
 .canvas-bottom>.zoom-tools{margin-left:auto}
 /* A multi-line count must not lift the zoom tools off their bottom inset */
@@ -444,7 +444,7 @@ body.share-readonly #add,body.share-readonly #undo,body.share-readonly #redo,bod
   .customer-mode .workspace>.canvas-header{padding:6px 8px;min-height:0}
   .workspace>.canvas-header .toolbar{gap:5px}
   .workspace>.canvas-header .toolbar>button{min-height:34px;padding:4px 9px;font-size:11px}
-  .workspace>.canvas-header .toolbar>input{height:34px}
+  .workspace>.canvas-header .toolbar>input,.workspace>.canvas-header .toolbar>.search-box>input{height:34px}
   .canvas-bottom>.graph-count-float{font-size:9px;padding:2px 5px}
 }
 /* 481–760px: the visible details overlay covers the right of the canvas, so keep the count left of it.
@@ -512,3 +512,30 @@ body.share-readonly #add,body.share-readonly #undo,body.share-readonly #redo,bod
 body.details-can-open #details-open{display:block;position:fixed;right:14px;bottom:calc(18px + env(safe-area-inset-bottom));z-index:19;font-size:12px;font-weight:600;padding:10px 16px;border:1px solid #e2e8f0;border-radius:20px;background:#f1f5f9;color:#334155;box-shadow:0 6px 20px #0f172a24}
 body.details-can-open #details-open:active{background:#e2e8f0}
 }
+/* STORY search box: options switch via body[data-search-mode] (prototype) */
+.toolbar .search-box{position:relative;display:flex;align-items:center;flex:none}
+body[data-search-mode] #search{padding-right:28px}
+.search-box .search-clear,.search-box .search-pause,.search-box .search-key{display:none;position:absolute;right:5px;top:50%;transform:translateY(-50%)}
+.search-box .search-clear,.search-box .search-pause{width:20px;height:20px;padding:0;border:0;border-radius:999px;background:transparent;color:#64748b;font-size:14px;line-height:20px;text-align:center;cursor:pointer}
+.search-box .search-clear:hover,.search-box .search-pause:hover{background:#e2e8f0;color:#334155}
+.search-box .search-clear:focus-visible,.search-box .search-pause:focus-visible{outline:2px solid #94a3b8;outline-offset:0}
+body:is([data-search-mode=A],[data-search-mode=C]) .search-box input:not(:placeholder-shown)~.search-clear{display:block}
+body[data-search-mode=B] .search-box input:not(:placeholder-shown)~.search-pause{display:block}
+.search-pause::before{content:"";display:inline-block;width:7px;height:8px;border-left:2px solid currentColor;border-right:2px solid currentColor;box-sizing:border-box;vertical-align:-1px}
+.search-box.paused .search-pause::before{width:0;height:0;border:0;border-left:7px solid currentColor;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent;margin-left:2px}
+body[data-search-mode=B] .search-box.paused input{background:#f1f5f9;color:#94a3b8;text-decoration:line-through;text-decoration-color:#cbd5e1;border-style:dashed}
+.search-box .search-key{font:11px/16px ui-monospace,SFMono-Regular,Consolas,monospace;padding:0 5px;border:1px solid #e2e8f0;border-radius:4px;background:#fff;color:#94a3b8;pointer-events:none}
+body[data-search-mode=C] .search-box input:placeholder-shown:not(:focus)~.search-key{display:block}
+#search-demo{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:60;display:flex;gap:4px;align-items:center;padding:5px 6px;border:1px solid #e2e8f0;border-radius:10px;background:rgba(255,255,255,.96);box-shadow:0 6px 20px rgba(15,23,42,.1);font-size:12px;color:#64748b}
+#search-demo span{padding:0 6px}
+#search-demo button{padding:5px 9px;border:1px solid transparent;border-radius:7px;background:transparent;color:#334155;font-size:12px;cursor:pointer}
+#search-demo button:hover{background:#f1f5f9}
+#search-demo button.on{background:#e2e8f0;border-color:#cbd5e1;font-weight:600}
+/* STORY expand-level segmented control (prototype) */
+.toolbar .level-seg{display:inline-flex;flex:none;align-items:stretch;height:30px;border:1px solid #e2e8f0;border-radius:7px;background:#fff;overflow:hidden}
+.toolbar .level-seg button{min-height:0;padding:0 8px;border:0;border-radius:0;background:transparent;color:#64748b;font-size:12px;line-height:1;cursor:pointer}
+.toolbar .level-seg button+button{border-left:1px solid #eef2f6}
+.toolbar .level-seg button:hover{background:#f1f5f9;color:#334155}
+.toolbar .level-seg button.on{background:#e2e8f0;color:#1e293b;font-weight:600}
+@media(max-width:480px){.toolbar .level-seg{order:9;flex:0 0 100%;height:30px!important}.toolbar .level-seg button{flex:1}}
+@media(max-width:760px){.toolbar .level-seg{height:34px}.toolbar .search-box{flex:1;width:90px}.toolbar .search-box input{width:100%}}
